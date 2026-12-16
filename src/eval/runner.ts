@@ -97,7 +97,7 @@ async function runCase(c: EvalCase, baselines: string[], log: (m: string) => voi
     from = await concreteVersion(c.pkg, vc.from);
     to = await concreteVersion(c.pkg, vc.to);
   }
-  const gold = goldFiles(pr.files.map((f) => f.filename), c.subdir);
+  const gold = goldFiles(pr.files.map((f) => f.filename), c.subdir, c.eco);
   const checkout = await ensureCheckout(c.repo, pr.baseSha);
   const repoDir = c.subdir ? path.join(checkout, c.subdir) : checkout;
   if (!c.from) {

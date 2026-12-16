@@ -83,16 +83,23 @@ const GOLD_EXCLUDE: RegExp[] = [
   /\.(png|jpe?g|gif|svg|ico|webp|bmp|woff2?|ttf|eot|pdf|mp4|mov)$/i,
 ];
 
-export function isGoldFile(p: string): boolean {
-  return !GOLD_EXCLUDE.some((r) => r.test(p));
+const PY_GOLD_EXCLUDE: RegExp[] = [
+  /(^|\/)(setup\.py|setup\.cfg|pyproject\.toml|tox\.ini|MANIFEST\.in|Pipfile)$/,
+  /(^|\/)requirements[^/]*\.(txt|in)$/,
+  /\.(lock|rst|ipynb|json|ya?ml|toml|cfg|ini)$/i,
+];
+
+export function isGoldFile(p: string, eco: 'npm' | 'pypi' = 'npm'): boolean {
+  if (GOLD_EXCLUDE.some((r) => r.test(p))) return false;
+  return eco !== 'pypi' || !PY_GOLD_EXCLUDE.some((r) => r.test(p));
 }
 
 /** Filters PR files into the gold set, restricted to subdir and made relative to it. */
-export function goldFiles(files: string[], subdir?: string): string[] {
+export function goldFiles(files: string[], subdir?: string, eco: 'npm' | 'pypi' = 'npm'): string[] {
   const sub = (subdir ?? '').replace(/^\/+|\/+$/g, '');
   const out = new Set<string>();
   for (const f of files) {
-    if (!isGoldFile(f)) continue;
+    if (!isGoldFile(f, eco)) continue;
     if (sub) {
       if (!f.startsWith(sub + '/')) continue;
       out.add(f.slice(sub.length + 1));

@@ -9,7 +9,7 @@ for (const c of cases) {
   try {
     const pr = await fetchPr(c.repo, c.pr);
     const vc = findVersionChange(pr.files, c.pkg, c.subdir);
-    const gold = goldFiles(pr.files.map((f) => f.filename), c.subdir);
+    const gold = goldFiles(pr.files.map((f) => f.filename), c.subdir, c.eco);
     console.log(
       `${c.id} | ${pr.baseSha.slice(0, 10)} | ${pr.files.length} | ${gold.length} | ${pr.mergedAt?.slice(0, 10) ?? 'NOT MERGED'} | ${vc?.file ?? '-'} | ${vc ? `${vc.from} -> ${vc.to}` : c.from && c.to ? `explicit ${c.from} -> ${c.to}` : 'NOT PARSED'}`,
     );

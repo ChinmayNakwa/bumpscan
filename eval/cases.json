@@ -62,5 +62,35 @@
     "pr": 415,
     "pkg": "chalk",
     "note": "chalk 4->6 (ESM-only; require('chalk') becomes require('chalk').default), 5 source files"
+  },
+  {
+    "id": "openai-llm-400",
+    "eco": "pypi",
+    "repo": "simonw/llm",
+    "pr": 400,
+    "pkg": "openai",
+    "from": "0.28.1",
+    "to": "1.10.0",
+    "note": "setup.py openai<1.0 -> >=1.0; openai_models.py/cli.py/embeddings.py/utils.py + tests"
+  },
+  {
+    "id": "pydantic-pyairtable-397",
+    "eco": "pypi",
+    "repo": "gtalarico/pyairtable",
+    "pr": 397,
+    "pkg": "pydantic",
+    "from": "1.10.18",
+    "to": "2.9.2",
+    "note": "pure pydantic v1->v2 migration; 20 .py files"
+  },
+  {
+    "id": "sqlalchemy-fief-140",
+    "eco": "pypi",
+    "repo": "fief-dev/fief",
+    "pr": 140,
+    "pkg": "sqlalchemy",
+    "from": "1.4.46",
+    "to": "2.0.3",
+    "note": "large/noisy: same PR bumps fastapi/alembic; 45 .py files"
   }
 ]
