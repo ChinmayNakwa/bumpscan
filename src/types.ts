@@ -1,0 +1,213 @@
+export type Ecosystem = 'npm' | 'pypi' | 'local';
+
+export interface PkgRef {
+  eco: Ecosystem;
+  name: string;
+  version: string;
+}
+
+/** A package version we know how to fetch. Never executed, only read. */
+export interface ResolvedPkg extends PkgRef {
+  url?: string;
+  /** npm SRI string, e.g. "sha512-..." */
+  integrity?: string;
+  /** PyPI sha256 hex digest */
+  sha256?: string;
+  filename?: string;
+  /** for eco === 'local': the folder holding the package */
+  localDir?: string;
+  optional?: boolean;
+}
+
+export interface Tree {
+  root: ResolvedPkg;
+  /** key: `${name}@${version}` */
+  pkgs: Map<string, ResolvedPkg>;
+  notes: string[];
+}
+
+export interface ChangedPkg {
+  name: string;
+  old: ResolvedPkg;
+  new: ResolvedPkg;
+}
+
+export interface TreeDiff {
+  added: ResolvedPkg[];
+  removed: ResolvedPkg[];
+  changed: ChangedPkg[];
+}
+
+/** Cheap, deterministic signals from registry metadata and manifests. */
+export interface PkgFlags {
+  name: string;
+  version: string;
+  flags: string[];
+}
+
+export type SectionKind =
+  | 'lib-old'
+  | 'lib-new'
+  | 'dep-changed-old'
+  | 'dep-changed-new'
+  | 'dep-new'
+  | 'changelog'
+  | 'meta'
+  | 'repo';
+
+export const SECTION_ORDER: SectionKind[] = [
+  'lib-old',
+  'lib-new',
+  'dep-changed-old',
+  'dep-changed-new',
+  'dep-new',
+  'changelog',
+  'meta',
+  'repo',
+];
+
+export interface PackedFile {
+  section: SectionKind;
+  /** path as the model sees it, e.g. "new/express/lib/router.js" */
+  path: string;
+  text: string;
+  lines: number;
+  tokens: number;
+  flags: string[];
+  /** repo files only: does it import the upgraded package? */
+  importsTarget?: boolean;
+  priority: number;
+}
+
+export interface ExcludedFile {
+  path: string;
+  reason: string;
+  tokens: number;
+}
+
+export interface PackedContext {
+  files: PackedFile[];
+  excluded: ExcludedFile[];
+  tokensBySection: Record<SectionKind, number>;
+  totalTokens: number;
+  /** the full, stable, cacheable context string */
+  prefix: string;
+  prefixHash: string;
+}
+
+export interface Citation {
+  path: string;
+  start: number;
+  end: number;
+  quote: string;
+}
+
+export type ChangeKind =
+  | 'removed'
+  | 'renamed'
+  | 'signature'
+  | 'behavior'
+  | 'default'
+  | 'type'
+  | 'config'
+  | 'module-format'
+  | 'peer'
+  | 'other';
+
+export type Severity = 'high' | 'medium' | 'low';
+
+export interface BreakFinding {
+  title: string;
+  severity: Severity;
+  confidence: number;
+  change_kind: ChangeKind;
+  user_site: Citation;
+  cause: Citation[];
+  old_vs_new: string;
+  fix: string;
+}
+
+export type Capability =
+  | 'network'
+  | 'env'
+  | 'filesystem'
+  | 'process'
+  | 'eval'
+  | 'install-hook'
+  | 'native-build'
+  | 'obfuscation'
+  | 'env-gated'
+  | 'other';
+
+export interface BehaviorFinding {
+  title: string;
+  severity: Severity;
+  confidence: number;
+  capability: Capability;
+  package: string;
+  summary: string;
+  evidence: Citation[];
+  flow: Citation[];
+  reachable_from: Citation[];
+  in_changelog: boolean;
+  changelog_quote: string | null;
+}
+
+export type VerifyStatus = 'verified' | 'weak' | 'dropped';
+
+export interface Checked<T> {
+  id: string;
+  status: VerifyStatus;
+  problems: string[];
+  finding: T;
+}
+
+export interface CallStats {
+  label: string;
+  model: string;
+  effort: string;
+  inputTokens?: number;
+  cachedTokens?: number;
+  outputTokens?: number;
+  reasoningTokens?: number;
+  latencyMs: number;
+  fromRecording: boolean;
+}
+
+export type VerdictLevel = 'GO' | 'REVIEW' | 'BLOCK';
+
+export interface Snippet {
+  path: string;
+  start: number;
+  lines: string[];
+  highlight: [number, number];
+}
+
+export interface Report {
+  tool: { name: string; version: string };
+  createdAt: string;
+  sample?: boolean;
+  target: { eco: Ecosystem; name: string; from: string; to: string };
+  repo: { name: string; files: number };
+  deps: {
+    added: { name: string; version: string }[];
+    removed: { name: string; version: string }[];
+    changed: { name: string; from: string; to: string }[];
+    flags: PkgFlags[];
+  };
+  context: {
+    totalTokens: number;
+    tokensBySection: Record<SectionKind, number>;
+    files: number;
+    excluded: ExcludedFile[];
+    requests: number;
+  };
+  calls: CallStats[];
+  summary: { breakage: string; behavior: string };
+  breaks: Checked<BreakFinding>[];
+  behaviors: Checked<BehaviorFinding>[];
+  verdict: { level: VerdictLevel; reasons: string[] };
+  /** keyed by `${path}:${start}-${end}` */
+  snippets: Record<string, Snippet>;
+  patch?: { diff: string; applies: boolean; typecheck?: 'pass' | 'fail' | 'skipped'; log: string[] };
+}

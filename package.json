@@ -1,0 +1,39 @@
+{
+  "name": "bumpscan",
+  "version": "0.1.0",
+  "description": "Review a dependency upgrade before you merge it: what breaks in your code, and what new behavior sneaks in underneath. One SubQ Savant request, whole context.",
+  "type": "module",
+  "bin": {
+    "bumpscan": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "web"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "tsx src/cli.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "demo:ui": "tsx src/cli.ts render examples/sample-report.json --out out/sample"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "fflate": "^0.8.4",
+    "ignore": "^7.0.18",
+    "openai": "^7.76.0",
+    "picocolors": "^1.1.1",
+    "semver": "^7.8.6",
+    "tar": "^8.1.9"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/semver": "^7.8.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
