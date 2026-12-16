@@ -184,6 +184,13 @@ export function verifyBreaks(raw: BreakFinding[], ctx: PackedContext): Checked<B
   });
 }
 
+/** True when the (whitespace-normalised) quote appears in a changelog/ file of the context. */
+function changelogHas(ctx: PackedContext, quote: string | null | undefined): boolean {
+  const q = norm(stripPrefix(String(quote ?? '')));
+  if (!q) return false;
+  return ctx.files.some((f) => f.path.startsWith('changelog/') && norm(stripPrefix(f.text)).includes(q));
+}
+
 export function verifyBehaviors(raw: BehaviorFinding[], ctx: PackedContext): Checked<BehaviorFinding>[] {
   const ix = buildIndex(ctx);
   return raw.map((f, i) => {
@@ -194,10 +201,12 @@ export function verifyBehaviors(raw: BehaviorFinding[], ctx: PackedContext): Che
     const reach = checkList(ix, f.reachable_from, 'reachable_from', problems, (x) => x.section === 'repo');
     const finding: BehaviorFinding = {
       ...f,
+      in_changelog: f.in_changelog && changelogHas(ctx, f.changelog_quote),
       evidence: evidence.map((c) => c.cit),
       flow: flow.map((c) => c.cit),
       reachable_from: reach.map((c) => c.cit),
     };
+    if (f.in_changelog && !finding.in_changelog) problems.push('changelog quote not found');
     if (!evidence.length) {
       problems.push('no evidence citation verified');
       return { id, status: 'dropped' as const, problems, finding };

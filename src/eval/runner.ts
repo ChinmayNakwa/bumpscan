@@ -4,6 +4,7 @@ import { runBaselinesFor } from './run-baselines.js';
 import { fetchPr } from './github.js';
 import { concreteVersion, findVersionChange, goldFiles } from './manifest.js';
 import { prf } from './metrics.js';
+import { installedVersion, remoteInstalledVersion } from './lockfile.js';
 import { runPlanted } from './planted.js';
 import { renderMarkdown, type CaseResult, type Results } from './render.js';
 import type { EvalCase } from './cases.js';
@@ -99,6 +100,20 @@ async function runCase(c: EvalCase, baselines: string[], log: (m: string) => voi
   const gold = goldFiles(pr.files.map((f) => f.filename), c.subdir);
   const checkout = await ensureCheckout(c.repo, pr.baseSha);
   const repoDir = c.subdir ? path.join(checkout, c.subdir) : checkout;
+  if (!c.from) {
+    const locked = await installedVersion(repoDir, checkout, c.pkg);
+    if (locked) {
+      log(`  lockfile at base: ${c.pkg}@${locked} (manifest range gave ${from})`);
+      from = locked;
+    }
+  }
+  if (!c.to && pr.headSha) {
+    const locked = await remoteInstalledVersion(pr.headRepo ?? c.repo, pr.headSha, c.subdir, c.pkg);
+    if (locked) {
+      log(`  lockfile at head: ${c.pkg}@${locked} (manifest range gave ${to})`);
+      to = locked;
+    }
+  }
   log(`  ${c.pkg} ${from} -> ${to}, gold ${gold.length}/${pr.files.length}`);
 
   const t0 = Date.now();

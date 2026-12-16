@@ -83,6 +83,18 @@ describe('verifyBehaviors', () => {
     expect(r.status).toBe('verified');
     expect(r.id).toBe('H1');
   });
+  it('keeps in_changelog when the quote is really in the changelog', () => {
+    const [r] = verifyBehaviors([beh({ in_changelog: true, changelog_quote: 'Removed   old()' })], ctx);
+    expect(r.finding.in_changelog).toBe(true);
+    expect(r.problems).not.toContain('changelog quote not found');
+  });
+  it('resets in_changelog when the quote is hallucinated', () => {
+    const [r] = verifyBehaviors([beh({ in_changelog: true, changelog_quote: 'now sends telemetry to the cloud' })], ctx);
+    expect(r.finding.in_changelog).toBe(false);
+    expect(r.problems).toContain('changelog quote not found');
+    const [n] = verifyBehaviors([beh({ in_changelog: true, changelog_quote: null })], ctx);
+    expect(n.finding.in_changelog).toBe(false);
+  });
   it('weak when token check fails', () => {
     const [r] = verifyBehaviors([beh({ capability: 'process' })], ctx);
     expect(r.status).toBe('weak');

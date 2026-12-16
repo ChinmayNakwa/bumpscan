@@ -38,6 +38,9 @@ export interface PrFile {
 export interface PrInfo {
   baseSha: string;
   mergedAt: string | null;
+  headSha?: string;
+  /** owner/name of the PR head repository (a fork for cross-repo PRs) */
+  headRepo?: string;
   files: PrFile[];
 }
 
@@ -49,5 +52,11 @@ export async function fetchPr(repo: string, pr: number): Promise<PrInfo> {
     files.push(...batch);
     if (batch.length < 100) break;
   }
-  return { baseSha: meta.base.sha, mergedAt: meta.merged_at ?? null, files };
+  return {
+    baseSha: meta.base.sha,
+    mergedAt: meta.merged_at ?? null,
+    headSha: meta.head?.sha,
+    headRepo: meta.head?.repo?.full_name,
+    files,
+  };
 }
