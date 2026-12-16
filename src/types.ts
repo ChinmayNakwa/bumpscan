@@ -174,7 +174,7 @@ export interface CallStats {
   fromRecording: boolean;
 }
 
-export type VerdictLevel = 'GO' | 'REVIEW' | 'BLOCK';
+export type VerdictLevel = 'GO' | 'REVIEW' | 'BLOCK' | 'DRY RUN';
 
 export interface Snippet {
   path: string;

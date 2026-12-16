@@ -35,3 +35,16 @@ describe('computeVerdict', () => {
     expect(computeVerdict([B('verified')], [H('verified', { severity: 'high' })]).reasons.length).toBe(2);
   });
 });
+
+describe('dry run', () => {
+  it('headline and verdict level are DRY RUN, not GO', async () => {
+    const { contextHeadline } = await import('./headline.js');
+    expect(contextHeadline({ context: { totalTokens: 1000, requests: 0 }, calls: [] } as any)).toContain('dry run');
+    const { formatTerminal } = await import('./terminal.js');
+    const rep: any = JSON.parse(await (await import('node:fs/promises')).readFile('examples/sample-report.json', 'utf8'));
+    rep.verdict = { level: 'DRY RUN', reasons: ['Dry run: nothing was sent to the model, so there is no verdict.'] };
+    const txt = formatTerminal(rep).replace(/\x1b\[[0-9;]*m/g, '');
+    expect(txt).toContain('DRY RUN');
+    expect(txt).not.toMatch(/\bGO\b/);
+  });
+});

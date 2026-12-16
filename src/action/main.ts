@@ -5,7 +5,7 @@ import { parseSpec, type UpgradeSpec } from '../resolve/spec.js';
 import { renderHtml } from '../report/html.js';
 import { toSarif } from '../report/sarif.js';
 import { formatTerminal } from '../report/terminal.js';
-import type { Report } from '../types.js';
+import type { Report, VerdictLevel } from '../types.js';
 import { detectBumps } from './detect.js';
 import { MARKER, buildComment, buildNoopComment, worstVerdict, WORST, type PackageOutcome } from './comment.js';
 
@@ -26,7 +26,7 @@ export function parsePackagesInput(input: string | undefined): UpgradeSpec[] {
     .map((s) => parseSpec(s));
 }
 
-export function shouldFail(failOn: FailOn, worst: 'GO' | 'REVIEW' | 'BLOCK'): boolean {
+export function shouldFail(failOn: FailOn, worst: VerdictLevel): boolean {
   if (failOn === 'none') return false;
   return WORST[worst] >= WORST[failOn === 'review' ? 'REVIEW' : 'BLOCK'];
 }

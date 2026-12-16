@@ -70,7 +70,7 @@ export function formatTerminal(report: Report): string {
 
   // verdict banner
   const lvl = report.verdict.level;
-  const color = lvl === 'BLOCK' ? pc.red : lvl === 'REVIEW' ? pc.yellow : pc.green;
+  const color = lvl === 'BLOCK' ? pc.red : lvl === 'REVIEW' ? pc.yellow : lvl === 'DRY RUN' ? pc.cyan : pc.green;
   out.push('', color(pc.bold(pc.inverse(` ${lvl} `.padEnd(9)))) + '  ' + wrap(report.verdict.reasons[0] ?? '', 11).trimStart());
   for (const r of report.verdict.reasons.slice(1)) out.push(wrap(r, 11));
 

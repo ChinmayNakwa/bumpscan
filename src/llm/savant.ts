@@ -30,8 +30,10 @@ export interface LlmResult<T> {
  * CONTRACT (owner: llm+verify agent)
  * SubQ Savant via the OpenAI SDK: baseURL https://api.subq.ai/v1 (env SUBQ_BASE_URL),
  * key env SUBQ_API_KEY, model default 'subq-savant-1.4' (env BUMPSCAN_MODEL).
- * Responses API with json_schema structured output; on 400/404 for that, falls back to
- * Chat Completions with response_format json_schema, then json_object (env BUMPSCAN_API=responses|chat).
+ * Responses API, always streamed (stream:true); the JSON schema is appended to the task text (strict
+ * json_schema only with BUMPSCAN_STRICT=1). On 404 falls back to streamed Chat Completions (BUMPSCAN_API=responses|chat).
+ * Timeouts: BUMPSCAN_TIMEOUT_MS (30 min total), BUMPSCAN_IDLE_MS (10 min without events -> abort+retry).
+ * Invalid JSON gets one cheap repair call (no prefix, effort low).
  * Recording: key = sha256(model|effort|system|sha256(prefix)|task|schemaName); stored in
  * <BUMPSCAN_RECORDINGS or ./.bumpscan/recordings>/<key>.json. Mode env BUMPSCAN_LLM:
  *   auto (default): replay if recorded, else live + record; replay: recorded only; live: always call.
@@ -44,6 +46,7 @@ const DEFAULT_BASE_URL = 'https://api.subq.ai/v1';
 const DEFAULT_MODEL = 'subq-savant-1.4';
 const TIMEOUT_MS = 30 * 60 * 1000;
 const MAX_TRIES = 6;
+const IDLE_MS = 10 * 60 * 1000;
 const BIG_CALL_TOKENS = 1_000_000;
 
 const debug = (...a: unknown[]) => {
@@ -118,6 +121,7 @@ function statusOf(e: unknown): number | undefined {
 }
 
 function retryable(e: unknown): boolean {
+  if ((e as { noRetry?: boolean })?.noRetry) return false;
   const s = statusOf(e);
   if (s === undefined) return !(e instanceof SyntaxError) && !String((e as Error)?.message).startsWith('Savant returned invalid');
   return s === 429 || s === 408 || s >= 500;
@@ -143,118 +147,288 @@ async function withRetry<R>(fn: () => Promise<R>): Promise<R> {
 type Usage = LlmResult<unknown>['usage'];
 type Out = { raw: string; usage: Usage };
 
-async function viaResponses(client: OpenAI, c: LlmCall, model: string, effort: string): Promise<Out> {
-  const res: any = await client.responses.create(
-    {
-      model,
-      instructions: c.system,
-      input: [
-        { role: 'user', content: [{ type: 'input_text', text: c.prefix }, { type: 'input_text', text: c.task }] },
-      ],
-      reasoning: { effort },
-      text: { format: { type: 'json_schema', name: c.schemaName, schema: c.schema, strict: true } },
-      prompt_cache_key: c.cacheKey,
-    } as any,
-    { headers: { 'x-session-id': c.cacheKey } },
-  );
-  let raw: string = typeof res.output_text === 'string' ? res.output_text : '';
-  if (!raw && Array.isArray(res.output)) {
-    raw = res.output
-      .filter((o: any) => o.type === 'message')
-      .flatMap((o: any) => o.content ?? [])
-      .filter((p: any) => p.type === 'output_text')
-      .map((p: any) => p.text)
-      .join('');
-  }
-  if (!raw) throw Object.assign(new Error('Savant returned an empty response'), { status: 502 });
-  const u = res.usage ?? {};
-  return {
-    raw,
-    usage: {
-      inputTokens: u.input_tokens,
-      cachedTokens: u.input_tokens_details?.cached_tokens,
-      outputTokens: u.output_tokens,
-      reasoningTokens: u.output_tokens_details?.reasoning_tokens,
-    },
-  };
+/** One model request, independent of which API carries it. */
+interface Req {
+  model: string;
+  label: string;
+  system: string;
+  texts: string[];
+  effort: string;
+  cacheKey?: string;
+  /** strict json_schema (BUMPSCAN_STRICT=1) */
+  strict?: { name: string; schema: Record<string, unknown> };
 }
 
-async function viaChat(
-  client: OpenAI,
-  c: LlmCall,
-  model: string,
-  effort: string,
-  mode: 'json_schema' | 'json_object',
+const num = (v: string | undefined, d: number) => (Number(v) > 0 ? Number(v) : d);
+
+/**
+ * Runs `consume` over a stream with an overall timeout, an idle watchdog and progress reporting.
+ * `tick()` must be called by consume for every event.
+ */
+async function guarded<R>(
+  label: string,
+  open: (signal: AbortSignal) => Promise<R>,
+  consume: (stream: R, tick: (firstToken?: boolean) => void) => Promise<Out>,
 ): Promise<Out> {
-  const system =
-    mode === 'json_object'
-      ? `${c.system}\n\nReturn ONLY a JSON object matching this JSON Schema:\n${JSON.stringify(c.schema)}`
-      : c.system;
-  const res: any = await client.chat.completions.create(
-    {
-      model,
-      messages: [
-        { role: 'system', content: system },
-        { role: 'user', content: [{ type: 'text', text: c.prefix }, { type: 'text', text: c.task }] },
-      ],
-      response_format:
-        mode === 'json_schema'
-          ? { type: 'json_schema', json_schema: { name: c.schemaName, schema: c.schema, strict: true } }
-          : { type: 'json_object' },
-      reasoning_effort: effort,
-      prompt_cache_key: c.cacheKey,
-    } as any,
-    { headers: { 'x-session-id': c.cacheKey } },
-  );
-  const raw: string = res.choices?.[0]?.message?.content ?? '';
-  if (!raw) throw Object.assign(new Error('Savant returned an empty response'), { status: 502 });
-  const u = res.usage ?? {};
-  return {
-    raw,
-    usage: {
-      inputTokens: u.prompt_tokens,
-      cachedTokens: u.prompt_tokens_details?.cached_tokens,
-      outputTokens: u.completion_tokens,
-      reasoningTokens: u.completion_tokens_details?.reasoning_tokens,
+  const totalMs = num(process.env.BUMPSCAN_TIMEOUT_MS, TIMEOUT_MS);
+  const idleMs = num(process.env.BUMPSCAN_IDLE_MS, IDLE_MS);
+  const ac = new AbortController();
+  const t0 = Date.now();
+  let lastEvent = t0;
+  let firstTokenAt = 0;
+  let why: 'idle' | 'total' | undefined;
+  const total = setTimeout(() => ((why = 'total'), ac.abort()), totalMs);
+  const watch = setInterval(
+    () => {
+      if (Date.now() - lastEvent >= idleMs) {
+        why = 'idle';
+        ac.abort();
+      }
     },
+    Math.max(5, Math.min(1000, Math.floor(idleMs / 4))),
+  );
+  const tty = process.stderr.isTTY && !process.env.BUMPSCAN_DEBUG;
+  let lastPlain = t0;
+  let lastDbg = t0;
+  const prog = setInterval(() => {
+    const now = Date.now();
+    const sec = Math.round((now - t0) / 1000);
+    const phase = firstTokenAt ? 'writing' : 'reasoning';
+    if (process.env.BUMPSCAN_DEBUG) {
+      if (now - lastDbg >= 30_000) {
+        lastDbg = now;
+        debug(`${label}: ${phase}… ${sec}s`);
+      }
+    } else if (tty) {
+      process.stderr.write(`\r\x1b[2K[bumpscan] ${label}: ${phase}… ${sec}s`);
+    } else if (now - lastPlain >= 60_000) {
+      lastPlain = now;
+      process.stderr.write(`[bumpscan] ${label}: ${phase}… ${sec}s\n`);
+    }
+  }, 1000);
+  for (const t of [total, watch, prog]) t.unref?.();
+  const tick = (first?: boolean) => {
+    lastEvent = Date.now();
+    if (first && !firstTokenAt) {
+      firstTokenAt = lastEvent;
+      debug(`${label}: first token after ${Math.round((lastEvent - t0) / 1000)}s`);
+    }
   };
+  try {
+    const stream = await open(ac.signal);
+    tick();
+    return await consume(stream, tick);
+  } catch (e) {
+    if (why === 'idle') throw new Error(`Savant stream idle for ${Math.round(idleMs / 1000)}s (no events); aborted`);
+    if (why === 'total') throw Object.assign(new Error(`Savant call exceeded ${Math.round(totalMs / 1000)}s`), { noRetry: true });
+    throw e;
+  } finally {
+    clearTimeout(total);
+    clearInterval(watch);
+    clearInterval(prog);
+    if (tty) process.stderr.write('\r\x1b[2K');
+    debug(`${label}: finished in ${Math.round((Date.now() - t0) / 1000)}s`);
+  }
 }
 
-async function callLive(c: LlmCall, model: string, effort: string): Promise<Out> {
-  const apiKey = process.env.SUBQ_API_KEY!;
-  const client = new OpenAI({
-    apiKey,
+async function viaResponses(client: OpenAI, r: Req): Promise<Out> {
+  const body: any = {
+    model: r.model,
+    instructions: r.system,
+    input: [{ role: 'user', content: r.texts.map((text) => ({ type: 'input_text', text })) }],
+    reasoning: { effort: r.effort },
+    stream: true,
+  };
+  if (r.strict) body.text = { format: { type: 'json_schema', name: r.strict.name, schema: r.strict.schema, strict: true } };
+  if (r.cacheKey) body.prompt_cache_key = r.cacheKey;
+  const headers = r.cacheKey ? { 'x-session-id': r.cacheKey } : undefined;
+  return guarded(
+    r.label,
+    (signal) => client.responses.create(body, { headers, signal }) as unknown as Promise<AsyncIterable<any>>,
+    async (stream, tick) => {
+      let raw = '';
+      let usage: Usage = {};
+      let done = false;
+      for await (const ev of stream) {
+        tick(ev?.type === 'response.output_text.delta');
+        switch (ev?.type) {
+          case 'response.output_text.delta':
+            if (typeof ev.delta === 'string') raw += ev.delta;
+            break;
+          case 'response.completed':
+          case 'response.incomplete': {
+            done = true;
+            const u = ev.response?.usage ?? {};
+            usage = {
+              inputTokens: u.input_tokens,
+              cachedTokens: u.input_tokens_details?.cached_tokens,
+              outputTokens: u.output_tokens,
+              reasoningTokens: u.output_tokens_details?.reasoning_tokens,
+            };
+            if (!raw) {
+              raw = (ev.response?.output ?? [])
+                .filter((o: any) => o.type === 'message')
+                .flatMap((o: any) => o.content ?? [])
+                .filter((p: any) => p.type === 'output_text')
+                .map((p: any) => p.text)
+                .join('');
+            }
+            break;
+          }
+          case 'response.failed': {
+            const er = ev.response?.error;
+            throw Object.assign(new Error(`Savant response failed: ${er?.message ?? er?.code ?? 'unknown'}`), { status: 502 });
+          }
+          case 'error':
+            throw Object.assign(new Error(`Savant stream error: ${ev.message ?? ev.error?.message ?? ev.code ?? 'unknown'}`), { status: 502 });
+        }
+      }
+      if (!raw) {
+        throw Object.assign(new Error(done ? 'Savant returned an empty response' : 'Savant stream ended without output'), { status: 502 });
+      }
+      if (!done) debug(`${r.label}: stream ended without response.completed; using ${raw.length} chars of text`);
+      return { raw, usage };
+    },
+  );
+}
+
+async function viaChat(client: OpenAI, r: Req): Promise<Out> {
+  const body: any = {
+    model: r.model,
+    messages: [
+      { role: 'system', content: r.system },
+      { role: 'user', content: r.texts.map((text) => ({ type: 'text', text })) },
+    ],
+    reasoning_effort: r.effort,
+    stream: true,
+    stream_options: { include_usage: true },
+  };
+  if (r.strict) body.response_format = { type: 'json_schema', json_schema: { name: r.strict.name, schema: r.strict.schema, strict: true } };
+  if (r.cacheKey) body.prompt_cache_key = r.cacheKey;
+  const headers = r.cacheKey ? { 'x-session-id': r.cacheKey } : undefined;
+  return guarded(
+    r.label,
+    (signal) => client.chat.completions.create(body, { headers, signal }) as unknown as Promise<AsyncIterable<any>>,
+    async (stream, tick) => {
+      let raw = '';
+      let usage: Usage = {};
+      for await (const ch of stream) {
+        const piece = ch?.choices?.[0]?.delta?.content;
+        tick(typeof piece === 'string' && piece.length > 0);
+        if (typeof piece === 'string') raw += piece;
+        if (ch?.error) throw Object.assign(new Error(`Savant stream error: ${ch.error.message ?? 'unknown'}`), { status: 502 });
+        const u = ch?.usage;
+        if (u) {
+          usage = {
+            inputTokens: u.prompt_tokens,
+            cachedTokens: u.prompt_tokens_details?.cached_tokens,
+            outputTokens: u.completion_tokens,
+            reasoningTokens: u.completion_tokens_details?.reasoning_tokens,
+          };
+        }
+      }
+      if (!raw) throw Object.assign(new Error('Savant returned an empty response'), { status: 502 });
+      return { raw, usage };
+    },
+  );
+}
+
+function makeClient(): OpenAI {
+  return new OpenAI({
+    apiKey: process.env.SUBQ_API_KEY!,
     baseURL: process.env.SUBQ_BASE_URL || DEFAULT_BASE_URL,
-    timeout: TIMEOUT_MS,
+    // streaming: the SDK timeout would only cover time-to-headers; our own guards cover the rest
+    timeout: num(process.env.BUMPSCAN_TIMEOUT_MS, TIMEOUT_MS),
     maxRetries: 0,
   });
-  const api = process.env.BUMPSCAN_API;
-  const canFallback = api !== 'responses';
-  const fellBack = (e: unknown) => canFallback && [400, 404, 405, 501].includes(statusOf(e) ?? 0);
+}
 
+async function send(client: OpenAI, r: Req): Promise<Out> {
+  const api = process.env.BUMPSCAN_API;
   if (api !== 'chat') {
     try {
-      return await withRetry(() => viaResponses(client, c, model, effort));
+      return await withRetry(() => viaResponses(client, r));
     } catch (e) {
-      if (!fellBack(e)) throw e;
+      if (api === 'responses' || ![400, 404, 405, 501].includes(statusOf(e) ?? 0)) throw e;
       debug('responses API unavailable, falling back to chat:', (e as Error).message);
     }
   }
+  return withRetry(() => viaChat(client, r));
+}
+
+const strictOn = () => process.env.BUMPSCAN_STRICT === '1';
+
+export function schemaInstruction(schema: Record<string, unknown>): string {
+  return `Respond with only a JSON object matching this JSON Schema: ${JSON.stringify(schema)}`;
+}
+
+async function callLive(c: LlmCall, model: string, effort: string): Promise<Out & { repaired?: boolean }> {
+  const client = makeClient();
+  const strict = strictOn();
+  const out = await send(client, {
+    model,
+    label: c.label,
+    system: c.system,
+    texts: strict ? [c.prefix, c.task] : [c.prefix, `${c.task}\n\n${schemaInstruction(c.schema)}`],
+    effort,
+    cacheKey: c.cacheKey,
+    strict: strict ? { name: c.schemaName, schema: c.schema } : undefined,
+  });
   try {
-    return await withRetry(() => viaChat(client, c, model, effort, 'json_schema'));
+    parseChecked(out.raw, c.schema);
+    return out;
   } catch (e) {
-    if (statusOf(e) !== 400 || api === 'chat-strict') throw e;
-    debug('chat json_schema rejected, trying json_object:', (e as Error).message);
+    debug(`${c.label}: invalid JSON (${(e as Error).message}); one repair call`);
   }
-  return withRetry(() => viaChat(client, c, model, effort, 'json_object'));
+  const fix = await send(client, {
+    model,
+    label: `${c.label} (repair)`,
+    system: 'You repair malformed JSON. Output only the corrected JSON object, nothing else.',
+    texts: [`Fix this to valid JSON matching the schema.\n\nSchema: ${JSON.stringify(c.schema)}\n\nBroken text:\n${out.raw}`],
+    effort: 'low',
+  });
+  return {
+    raw: fix.raw,
+    repaired: true,
+    usage: {
+      inputTokens: sum(out.usage.inputTokens, fix.usage.inputTokens),
+      cachedTokens: out.usage.cachedTokens,
+      outputTokens: sum(out.usage.outputTokens, fix.usage.outputTokens),
+      reasoningTokens: sum(out.usage.reasoningTokens, fix.usage.reasoningTokens),
+    },
+  };
+}
+
+const sum = (a?: number, b?: number) => (a === undefined && b === undefined ? undefined : (a ?? 0) + (b ?? 0));
+
+/** Parse and loosely validate: must be an object; missing required keys are an error. */
+function parseChecked<T>(raw: string, schema: Record<string, unknown>): T {
+  const v = parseJsonLoose<Record<string, unknown>>(raw);
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('Savant returned invalid JSON (not an object)');
+  const missing = ((schema.required as string[] | undefined) ?? []).filter((k) => !(k in v));
+  if (missing.length) throw new Error(`Savant returned invalid JSON (missing keys: ${missing.join(', ')})`);
+  return v as T;
+}
+
+/** After a failed repair: take what parses and default missing top-level keys by schema type. */
+function lenient<T>(raw: string, schema: Record<string, unknown>): T {
+  const v = parseJsonLoose<Record<string, unknown>>(raw);
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('Savant returned invalid JSON (not an object)');
+  const props = (schema.properties ?? {}) as Record<string, { type?: string }>;
+  for (const k of (schema.required as string[] | undefined) ?? []) {
+    if (!(k in v)) v[k] = props[k]?.type === 'array' ? [] : props[k]?.type === 'string' ? '' : null;
+  }
+  return v as T;
 }
 
 /**
  * CONTRACT (owner: llm+verify agent)
  * SubQ Savant via the OpenAI SDK: baseURL https://api.subq.ai/v1 (env SUBQ_BASE_URL),
  * key env SUBQ_API_KEY, model default 'subq-savant-1.4' (env BUMPSCAN_MODEL).
- * Responses API with json_schema structured output; on 400/404 for that, falls back to
- * Chat Completions with response_format json_schema, then json_object (env BUMPSCAN_API=responses|chat).
+ * Responses API, always streamed (stream:true); the JSON schema is appended to the task text (strict
+ * json_schema only with BUMPSCAN_STRICT=1). On 404 falls back to streamed Chat Completions (BUMPSCAN_API=responses|chat).
+ * Timeouts: BUMPSCAN_TIMEOUT_MS (30 min total), BUMPSCAN_IDLE_MS (10 min without events -> abort+retry).
+ * Invalid JSON gets one cheap repair call (no prefix, effort low).
  * Recording: key = sha256(model|effort|system|sha256(prefix)|task|schemaName); stored in
  * <BUMPSCAN_RECORDINGS or ./.bumpscan/recordings>/<key>.json. Mode env BUMPSCAN_LLM:
  *   auto (default): replay if recorded, else live + record; replay: recorded only; live: always call.
@@ -305,7 +479,12 @@ export async function callSavant<T>(call: LlmCall): Promise<LlmResult<T>> {
     debug('calling', call.label, model, effort, '~', est, 'tokens');
     return callLive(call, model, effort);
   });
-  const data = parseJsonLoose<T>(out.raw);
+  let data: T;
+  try {
+    data = parseChecked<T>(out.raw, call.schema);
+  } catch {
+    data = lenient<T>(out.raw, call.schema);
+  }
   const latencyMs = Date.now() - started;
 
   try {

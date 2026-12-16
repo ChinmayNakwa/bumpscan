@@ -1,5 +1,5 @@
 import { contextHeadline } from '../report/headline.js';
-import type { Report, Citation } from '../types.js';
+import type { Report, Citation, VerdictLevel } from '../types.js';
 
 export const MARKER = '<!-- bumpscan -->';
 export const MAX_COMMENT = 65_000;
@@ -90,10 +90,10 @@ export function renderPackage(r: Report, o: CommentOptions, withDropped = true):
   return out.join('\n');
 }
 
-export const WORST = { GO: 0, REVIEW: 1, BLOCK: 2 } as const;
+export const WORST = { 'DRY RUN': 0, GO: 0, REVIEW: 1, BLOCK: 2 } as const;
 
-export function worstVerdict(rs: Report[]): 'GO' | 'REVIEW' | 'BLOCK' {
-  let w: 'GO' | 'REVIEW' | 'BLOCK' = 'GO';
+export function worstVerdict(rs: Report[]): VerdictLevel {
+  let w: VerdictLevel = 'GO';
   for (const r of rs) if (WORST[r.verdict.level] > WORST[w]) w = r.verdict.level;
   return w;
 }

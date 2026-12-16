@@ -50,7 +50,7 @@ main{padding-top:24px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px;box-shadow:var(--shadow)}
 .card h2{margin:0 0 12px;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:700}
 .verdict{border-top:4px solid var(--vc)}
-.verdict.BLOCK{--vc:var(--red);--vbg:var(--red-bg)} .verdict.REVIEW{--vc:var(--amber);--vbg:var(--amber-bg)} .verdict.GO{--vc:var(--green);--vbg:var(--green-bg)}
+.verdict.BLOCK{--vc:var(--red);--vbg:var(--red-bg)} .verdict.REVIEW{--vc:var(--amber);--vbg:var(--amber-bg)} .verdict.GO{--vc:var(--green);--vbg:var(--green-bg)} .verdict.DRY{--vc:#64748b;--vbg:transparent}
 .verdict .level{font-size:44px;line-height:1;font-weight:800;letter-spacing:-.03em;color:var(--vc);display:flex;align-items:center;gap:12px;margin-bottom:14px}
 .verdict .level svg{flex:none}
 .verdict ul{margin:0;padding:0;list-style:none;display:grid;gap:8px}
@@ -284,8 +284,8 @@ const REPORT = /*__BUMPSCAN_DATA__*/null;
 
   /* ---------- hero ---------- */
   function verdictCard() {
-    var ic = level === 'BLOCK' ? ICONS.block : level === 'GO' ? ICONS.go : ICONS.review;
-    return h('section', { class: 'card verdict ' + level, 'aria-label': 'Verdict' }, [
+    var ic = level === 'BLOCK' ? ICONS.block : level === 'GO' ? ICONS.go : level === 'DRY RUN' ? ICONS.file : ICONS.review;
+    return h('section', { class: 'card verdict ' + level.replace(' RUN', ''), 'aria-label': 'Verdict' }, [
       h('h2', null, 'Verdict'),
       h('div', { class: 'level' }, [icon(ic, 40), level]),
       h('ul', null, R.verdict.reasons.map(function (r) { return h('li', null, r); }))

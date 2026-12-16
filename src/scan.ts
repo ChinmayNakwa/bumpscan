@@ -174,7 +174,7 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
     summary: { breakage: '', behavior: '' },
     breaks: [],
     behaviors: [],
-    verdict: { level: 'GO', reasons: ['dry run'] },
+    verdict: { level: 'DRY RUN', reasons: ['Dry run: nothing was sent to the model, so there is no verdict.'] },
     snippets: {},
   };
   if (opts.dryRun) return { report, ctx };

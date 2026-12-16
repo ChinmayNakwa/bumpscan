@@ -26,12 +26,13 @@ beforeEach(async () => {
       const out = task.includes('TASK A')
         ? { summary: 'breaks', findings: sample.breaks.map((x) => x.finding) }
         : { summary: 'behavior', findings: sample.behaviors.map((x) => x.finding) };
-      res.writeHead(200, { 'content-type': 'application/json' });
+      const ev = (e: any) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`;
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.write(ev({ type: 'response.output_text.delta', delta: JSON.stringify(out) }));
       res.end(
-        JSON.stringify({
-          id: 'r', object: 'response', status: 'completed', model: 'm',
-          output: [{ type: 'message', id: 'm', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: JSON.stringify(out), annotations: [] }] }],
-          usage: { input_tokens: 11000, input_tokens_details: { cached_tokens: tasks.length > 1 ? 11000 : 0 }, output_tokens: 50, output_tokens_details: { reasoning_tokens: 5 } },
+        ev({
+          type: 'response.completed',
+          response: { usage: { input_tokens: 11000, input_tokens_details: { cached_tokens: tasks.length > 1 ? 11000 : 0 }, output_tokens: 50, output_tokens_details: { reasoning_tokens: 5 } } },
         }),
       );
     });
@@ -80,7 +81,7 @@ describe('scan (local mode, mock Savant)', () => {
       dryRun: true,
     });
     expect(tasks).toHaveLength(0);
-    expect(report.verdict.level).toBe('GO');
+    expect(report.verdict.level).toBe('DRY RUN');
   });
 });
 
