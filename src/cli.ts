@@ -1,8 +1,184 @@
 #!/usr/bin/env node
-// CONTRACT (owner: integration agent)
-// bumpscan scan <spec> [--repo .] [--eco npm|pypi|local] [--old DIR --new DIR] [--out DIR]
-//          [--max-tokens N] [--effort low|high|max] [--full-old] [--dry-run] [--no-behavior]
-//          [--no-breakage] [--patch] [--typecheck] [--json] [--sarif] [--html] [--fail-on block|review]
-// bumpscan render <report.json> [--out DIR]           (HTML from a saved report)
-// bumpscan eval [cases.json] [--cases id,id] [--baselines b1,b2] [--out DIR]
-console.error('TODO cli');
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { parseArgs } from 'node:util';
+import { parseSpec } from './resolve/spec.js';
+import { scan } from './scan.js';
+import { formatTerminal } from './report/terminal.js';
+import { toSarif } from './report/sarif.js';
+import { renderHtml } from './report/html.js';
+import { runEval } from './eval/runner.js';
+import type { Ecosystem, Report } from './types.js';
+
+const HELP = `bumpscan - review a dependency upgrade before you merge it
+
+Usage:
+  bumpscan scan <spec> [options]        e.g. express@4.21.2..5.1.0   pypi:requests@2.31.0..2.32.3
+  bumpscan render <report.json> [--out DIR]
+  bumpscan eval [cases.json] [--cases id,id] [--baselines b1,b2] [--out DIR]
+
+scan options:
+  --repo DIR          repository to analyse (default .)
+  --eco npm|pypi|local  ecosystem when the spec has no prefix (default npm)
+  --old DIR --new DIR   old/new package folders (eco local)
+  --out DIR           output folder (default ./bumpscan-out)
+  --max-tokens N      context budget (default 3400000)
+  --effort low|high|max
+  --full-old          include every old file, not only changed ones
+  --dry-run           resolve, fetch and pack only; no API call
+  --no-breakage       skip the "what breaks" call
+  --no-behavior       skip the "new behavior" call
+  --patch             also ask for a patch (checked with git apply in a temp copy)
+  --typecheck         run tsc --noEmit on the patched temp copy
+  --json              (report.json is always written)
+  --html / --no-html  write report.html (default on)
+  --sarif             write report.sarif
+  --fail-on block|review   exit 2 when the verdict is at least this bad
+  -h, --help
+
+Env: SUBQ_API_KEY (required for live calls), SUBQ_BASE_URL, BUMPSCAN_MODEL, BUMPSCAN_LLM=auto|replay|live,
+     BUMPSCAN_RECORDINGS.
+Exit codes: 0 ok, 2 verdict met --fail-on, 1 error.`;
+
+const log = (m: string) => process.stderr.write(`[bumpscan] ${m}\n`);
+
+async function cmdScan(argv: string[]): Promise<number> {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: {
+      repo: { type: 'string', default: '.' },
+      eco: { type: 'string', default: 'npm' },
+      old: { type: 'string' },
+      new: { type: 'string' },
+      out: { type: 'string', default: './bumpscan-out' },
+      'max-tokens': { type: 'string' },
+      effort: { type: 'string' },
+      'full-old': { type: 'boolean', default: false },
+      'dry-run': { type: 'boolean', default: false },
+      'no-breakage': { type: 'boolean', default: false },
+      'no-behavior': { type: 'boolean', default: false },
+      patch: { type: 'boolean', default: false },
+      typecheck: { type: 'boolean', default: false },
+      json: { type: 'boolean', default: false },
+      html: { type: 'boolean', default: true },
+      'no-html': { type: 'boolean', default: false },
+      sarif: { type: 'boolean', default: false },
+      'fail-on': { type: 'string' },
+      help: { type: 'boolean', short: 'h', default: false },
+    },
+  });
+  if (values.help) {
+    console.log(HELP);
+    return 0;
+  }
+  if (!positionals[0]) throw new Error('missing <spec>, e.g. express@4.21.2..5.1.0');
+  if (!['npm', 'pypi', 'local'].includes(values.eco!)) throw new Error(`bad --eco ${values.eco}`);
+  if (values.effort && !['low', 'high', 'max'].includes(values.effort)) throw new Error(`bad --effort ${values.effort}`);
+  if (values['fail-on'] && !['block', 'review'].includes(values['fail-on'])) throw new Error(`bad --fail-on ${values['fail-on']}`);
+  const spec = parseSpec(positionals[0], values.eco as Ecosystem);
+  if (spec.eco === 'local' && (!values.old || !values.new)) throw new Error('--eco local needs --old and --new');
+
+  const { report } = await scan({
+    spec,
+    localOld: values.old,
+    localNew: values.new,
+    repoDir: values.repo!,
+    maxTokens: values['max-tokens'] ? Number(values['max-tokens']) : undefined,
+    effort: values.effort as 'low' | 'high' | 'max' | undefined,
+    fullOld: values['full-old'],
+    dryRun: values['dry-run'],
+    calls: { breakage: !values['no-breakage'], behavior: !values['no-behavior'], patch: values.patch },
+    typecheck: values.typecheck,
+    log,
+  });
+
+  const out = path.resolve(values.out!);
+  await fs.mkdir(out, { recursive: true });
+  const written = [path.join(out, 'report.json')];
+  await fs.writeFile(written[0], JSON.stringify(report, null, 2));
+  if (values.html && !values['no-html']) {
+    written.push(path.join(out, 'report.html'));
+    await fs.writeFile(written[1], await renderHtml(report));
+  }
+  if (values.sarif) {
+    const p = path.join(out, 'report.sarif');
+    await fs.writeFile(p, JSON.stringify(toSarif(report), null, 2));
+    written.push(p);
+  }
+  if (values.patch && report.patch?.diff) {
+    const p = path.join(out, 'fix.patch');
+    await fs.writeFile(p, report.patch.diff);
+    written.push(p);
+  }
+  console.log(formatTerminal(report));
+  log(`wrote ${written.join(', ')}`);
+  return exitFor(report, values['fail-on']);
+}
+
+function exitFor(report: Report, failOn?: string): number {
+  const lvl = report.verdict.level;
+  if (failOn === 'block' && lvl === 'BLOCK') return 2;
+  if (failOn === 'review' && (lvl === 'BLOCK' || lvl === 'REVIEW')) return 2;
+  return 0;
+}
+
+async function cmdRender(argv: string[]): Promise<number> {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: { out: { type: 'string', default: './bumpscan-out' } },
+  });
+  if (!positionals[0]) throw new Error('usage: bumpscan render <report.json> [--out DIR]');
+  const report = JSON.parse(await fs.readFile(positionals[0], 'utf8')) as Report;
+  const out = path.resolve(values.out!);
+  await fs.mkdir(out, { recursive: true });
+  const file = path.join(out, 'report.html');
+  await fs.writeFile(file, await renderHtml(report));
+  log(`wrote ${file}`);
+  return 0;
+}
+
+async function cmdEval(argv: string[]): Promise<number> {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: {
+      cases: { type: 'string' },
+      baselines: { type: 'string' },
+      out: { type: 'string', default: './bumpscan-out/eval' },
+      force: { type: 'boolean', default: false },
+      'no-planted': { type: 'boolean', default: false },
+    },
+  });
+  await runEval({
+    casesFile: positionals[0],
+    only: values.cases?.split(',').filter(Boolean),
+    baselines: values.baselines?.split(',').filter(Boolean),
+    outDir: values.out!,
+    force: values.force,
+    planted: !values['no-planted'],
+    log,
+  });
+  return 0;
+}
+
+async function main(): Promise<number> {
+  const [cmd, ...rest] = process.argv.slice(2);
+  if (!cmd || cmd === '--help' || cmd === '-h' || cmd === 'help') {
+    console.log(HELP);
+    return 0;
+  }
+  if (cmd === 'scan') return cmdScan(rest);
+  if (cmd === 'render') return cmdRender(rest);
+  if (cmd === 'eval') return cmdEval(rest);
+  throw new Error(`unknown command "${cmd}". Try --help`);
+}
+
+main().then(
+  (code) => process.exit(code),
+  (e) => {
+    console.error(`bumpscan: ${(e as Error).message}`);
+    process.exit(1);
+  },
+);

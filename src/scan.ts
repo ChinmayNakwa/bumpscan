@@ -1,5 +1,29 @@
-import type { PackedContext, Report } from './types.js';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import type {
+  BehaviorFinding,
+  BreakFinding,
+  CallStats,
+  PackedContext,
+  PkgFlags,
+  Report,
+  ResolvedPkg,
+  Tree,
+} from './types.js';
 import type { UpgradeSpec } from './resolve/spec.js';
+import { diffTrees } from './resolve/diff.js';
+import { resolveNpmTree, resolveNpmVersion, npmFlags } from './resolve/npm.js';
+import { resolvePypiTree, resolvePypiVersion, pypiFlags } from './resolve/pypi.js';
+import { resolveLocalTree } from './resolve/local.js';
+import { fetchPkg } from './fetch/fetcher.js';
+import { pack } from './pack/packer.js';
+import { callSavant } from './llm/savant.js';
+import { SYSTEM_PROMPT, behaviorTask, breakageTask } from './llm/prompts.js';
+import { BEHAVIOR_SCHEMA, BREAKAGE_SCHEMA } from './llm/schema.js';
+import { buildSnippets, verifyBehaviors, verifyBreaks } from './verify/verifier.js';
+import { computeVerdict } from './report/verdict.js';
+import { makePatch } from './patch/patcher.js';
+import { mapLimit } from './util/run.js';
 
 export interface ScanOptions {
   spec: UpgradeSpec;
@@ -24,11 +48,172 @@ export interface ScanResult {
   ctx: PackedContext;
 }
 
+export const TOOL_VERSION = '0.1.0';
+
+async function localFlags(p: ResolvedPkg): Promise<PkgFlags> {
+  const flags: string[] = [];
+  const dir = p.localDir;
+  if (dir) {
+    try {
+      const m = JSON.parse(await fs.readFile(path.join(dir, 'package.json'), 'utf8'));
+      for (const hook of ['preinstall', 'install', 'postinstall']) if (m.scripts?.[hook]) flags.push(`${hook}-script`);
+      if (m.gypfile) flags.push('native-build');
+    } catch {
+      /* no manifest */
+    }
+    if (await fs.stat(path.join(dir, 'binding.gyp')).then(() => true, () => false)) {
+      if (!flags.includes('native-build')) flags.push('native-build');
+    }
+  }
+  return { name: p.name, version: p.version, flags };
+}
+
+async function resolveTrees(opts: ScanOptions, log: (m: string) => void): Promise<{ from: string; to: string; oldTree: Tree; newTree: Tree }> {
+  const { spec } = opts;
+  if (spec.eco === 'local') {
+    if (!opts.localOld || !opts.localNew) throw new Error('local mode needs --old and --new folders');
+    const [oldTree, newTree] = await Promise.all([resolveLocalTree(opts.localOld), resolveLocalTree(opts.localNew)]);
+    return { from: oldTree.root.version, to: newTree.root.version, oldTree, newTree };
+  }
+  const resolveVersion = spec.eco === 'npm' ? resolveNpmVersion : resolvePypiVersion;
+  const resolveTree = spec.eco === 'npm' ? resolveNpmTree : resolvePypiTree;
+  const [from, to] = await Promise.all([resolveVersion(spec.name, spec.from), resolveVersion(spec.name, spec.to)]);
+  log(`resolved ${spec.name} ${from} -> ${to}`);
+  const [oldTree, newTree] = await Promise.all([resolveTree(spec.name, from), resolveTree(spec.name, to)]);
+  return { from, to, oldTree, newTree };
+}
+
 /**
- * CONTRACT (owner: integration agent): resolve old/new trees -> diffTrees -> flags -> fetch ->
- * pack -> calls A and B (shared cacheKey = ctx.prefixHash) -> verify -> snippets -> verdict -> Report.
- * dryRun returns a Report with empty findings and verdict GO with reason "dry run".
+ * resolve old/new trees -> diffTrees -> flags -> fetch -> pack -> calls A and B (shared cacheKey =
+ * ctx.prefixHash) -> verify -> snippets -> verdict -> Report. dryRun returns an empty GO report.
  */
 export async function scan(opts: ScanOptions): Promise<ScanResult> {
-  throw new Error('TODO scan');
+  const log = opts.log ?? (() => {});
+  const { spec } = opts;
+  const { from, to, oldTree, newTree } = await resolveTrees(opts, log);
+  const diff = diffTrees(oldTree, newTree);
+  log(`dependency diff: +${diff.added.length} -${diff.removed.length} ~${diff.changed.length}`);
+  const name = spec.eco === 'local' ? oldTree.root.name : newTree.root.name;
+
+  const flagFn = async (p: ResolvedPkg, prev?: string): Promise<PkgFlags> =>
+    spec.eco === 'npm' ? npmFlags(p.name, p.version, prev) : spec.eco === 'pypi' ? pypiFlags(p.name, p.version, prev) : localFlags(p);
+  const flagged = [
+    { p: newTree.root, prev: oldTree.root.version },
+    ...diff.added.map((p) => ({ p, prev: undefined as string | undefined })),
+  ];
+  const flags = (await mapLimit(flagged, 6, (x) => flagFn(x.p, x.prev))).filter((f) => f.flags.length > 0);
+
+  log('fetching packages');
+  const [oldDir, newDir] = await Promise.all([fetchPkg(oldTree.root), fetchPkg(newTree.root)]);
+  const tryFetch = async (p: ResolvedPkg): Promise<string | undefined> => {
+    try {
+      return await fetchPkg(p);
+    } catch (e) {
+      log(`warning: could not fetch ${p.name}@${p.version}: ${(e as Error).message.split('\n')[0]}`);
+      return undefined;
+    }
+  };
+  const addedDirs = await mapLimit(diff.added, 6, async (p) => ({ p, dir: await tryFetch(p) }));
+  const changedDirs = await mapLimit(diff.changed, 6, async (c) => ({
+    c,
+    o: await tryFetch(c.old),
+    n: await tryFetch(c.new),
+  }));
+
+  log('packing context');
+  const ctx = await pack({
+    target: { eco: spec.eco, name, from, to },
+    oldDir,
+    newDir,
+    changed: changedDirs
+      .filter((x) => x.o && x.n)
+      .map((x) => ({ name: x.c.name, oldVersion: x.c.old.version, newVersion: x.c.new.version, oldDir: x.o!, newDir: x.n! })),
+    added: addedDirs.filter((x) => x.dir).map((x) => ({ name: x.p.name, version: x.p.version, dir: x.dir! })),
+    repoDir: opts.repoDir,
+    maxTokens: opts.maxTokens ?? 3_400_000,
+    fullOld: opts.fullOld,
+    flags,
+  });
+  log(`packed ${ctx.files.length} files, ~${ctx.totalTokens} tokens (${ctx.excluded.length} excluded)`);
+
+  const target = { eco: spec.eco, name, from, to };
+  const report: Report = {
+    tool: { name: 'bumpscan', version: TOOL_VERSION },
+    createdAt: new Date().toISOString(),
+    target,
+    repo: { name: path.basename(path.resolve(opts.repoDir)), files: ctx.files.filter((f) => f.section === 'repo').length },
+    deps: {
+      added: diff.added.map((p) => ({ name: p.name, version: p.version })),
+      removed: diff.removed.map((p) => ({ name: p.name, version: p.version })),
+      changed: diff.changed.map((c) => ({ name: c.name, from: c.old.version, to: c.new.version })),
+      flags,
+    },
+    context: {
+      totalTokens: ctx.totalTokens,
+      tokensBySection: ctx.tokensBySection,
+      files: ctx.files.length,
+      excluded: ctx.excluded,
+      requests: 0,
+    },
+    calls: [],
+    summary: { breakage: '', behavior: '' },
+    breaks: [],
+    behaviors: [],
+    verdict: { level: 'GO', reasons: ['dry run'] },
+    snippets: {},
+  };
+  if (opts.dryRun) return { report, ctx };
+
+  const want = { breakage: true, behavior: true, patch: false, ...opts.calls };
+  const stats = (label: string, r: Awaited<ReturnType<typeof callSavant>>): CallStats => ({
+    label,
+    model: process.env.BUMPSCAN_MODEL ?? 'subq-savant-1.4',
+    effort: opts.effort ?? 'high',
+    inputTokens: r.usage.inputTokens,
+    cachedTokens: r.usage.cachedTokens,
+    outputTokens: r.usage.outputTokens,
+    reasoningTokens: r.usage.reasoningTokens,
+    latencyMs: r.latencyMs,
+    fromRecording: r.fromRecording,
+  });
+  const base = { system: SYSTEM_PROMPT, prefix: ctx.prefix, cacheKey: ctx.prefixHash, effort: opts.effort ?? ('high' as const) };
+
+  let rawBreaks: BreakFinding[] = [];
+  let rawBehaviors: BehaviorFinding[] = [];
+  if (want.breakage) {
+    log('call A: what breaks');
+    const r = await callSavant<{ summary: string; findings: BreakFinding[] }>({
+      ...base, label: 'breakage', task: breakageTask(target), schemaName: 'breakage', schema: BREAKAGE_SCHEMA,
+    });
+    rawBreaks = r.data.findings ?? [];
+    report.summary.breakage = r.data.summary ?? '';
+    report.calls.push(stats('breakage', r));
+    log(`  ${rawBreaks.length} raw findings`);
+  }
+  if (want.behavior) {
+    log('call B: new behavior');
+    const r = await callSavant<{ summary: string; findings: BehaviorFinding[] }>({
+      ...base, label: 'behavior', task: behaviorTask(target), schemaName: 'behavior', schema: BEHAVIOR_SCHEMA,
+    });
+    rawBehaviors = r.data.findings ?? [];
+    report.summary.behavior = r.data.summary ?? '';
+    report.calls.push(stats('behavior', r));
+    log(`  ${rawBehaviors.length} raw findings`);
+  }
+
+  report.breaks = verifyBreaks(rawBreaks, ctx);
+  report.behaviors = verifyBehaviors(rawBehaviors, ctx);
+  report.snippets = buildSnippets(report.breaks, report.behaviors, ctx);
+  report.verdict = computeVerdict(report.breaks, report.behaviors);
+
+  const patchable = report.breaks.filter((b) => b.status !== 'dropped').map((b) => b.finding);
+  if (want.patch && patchable.length) {
+    log('call C: patch');
+    report.patch = await makePatch({
+      target, breaks: patchable, ctx, repoDir: opts.repoDir, newPkgDir: newDir,
+      typecheck: !!opts.typecheck, effort: opts.effort, log,
+    });
+  }
+  report.context.requests = report.calls.length + (report.patch ? 1 : 0);
+  return { report, ctx };
 }
