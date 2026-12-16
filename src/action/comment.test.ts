@@ -12,7 +12,7 @@ describe('comment', () => {
     const md = buildComment([{ name: 'x', report: sample }], opts);
     expect(md.startsWith(MARKER)).toBe(true);
     expect(md).toContain('**BLOCK**');
-    expect(md).toContain('tokens · 2 requests');
+    expect(md).toContain('-token context · 2 questions (2nd served from cache)');
     expect(md).toContain('https://github.com/acme/app/blob/abc123/src/server.js#L25');
     expect(md).toContain('→ network');
     expect(md).toContain('Verifier:');

@@ -1,3 +1,4 @@
+import { contextHeadline } from './headline.js';
 import pc from 'picocolors';
 import type { BehaviorFinding, BreakFinding, Checked, Citation, Report, SectionKind, Severity } from '../types.js';
 import { SECTION_ORDER } from '../types.js';
@@ -85,7 +86,7 @@ export function formatTerminal(report: Report): string {
     bar += SECTION_COLOR[k]('█'.repeat(cells));
     used += cells;
   });
-  out.push('', `${pc.bold(tok(ctx.totalTokens) + ' tokens')} ${pc.dim(`in ${ctx.requests} request, ${ctx.files} files, ${ctx.excluded.length} excluded`)}`, bar);
+  out.push('', `${pc.bold(contextHeadline(report))} ${pc.dim(`· ${ctx.files} files, ${ctx.excluded.length} excluded`)}`, bar);
   out.push(
     SECTION_ORDER.filter((k) => (ctx.tokensBySection[k] ?? 0) > 0)
       .map((k) => `${SECTION_COLOR[k]('■')} ${SECTION_LABEL[k]} ${pc.dim(tok(ctx.tokensBySection[k]))}`)

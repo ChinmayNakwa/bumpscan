@@ -1,5 +1,5 @@
+import { contextHeadline } from '../report/headline.js';
 import type { Report, Citation } from '../types.js';
-import { fmtTokens } from '../util/run.js';
 
 export const MARKER = '<!-- bumpscan -->';
 export const MAX_COMMENT = 65_000;
@@ -46,7 +46,7 @@ export function renderPackage(r: Report, o: CommentOptions, withDropped = true):
   const out: string[] = [];
   out.push(`### ${t.name} ${t.from} -> ${t.to} : **${r.verdict.level}**`, '');
   out.push(
-    `${fmtTokens(r.context.totalTokens)} tokens · ${r.context.requests} request${r.context.requests === 1 ? '' : 's'} · ${r.context.files} files read`,
+    `${contextHeadline(r)} · ${r.context.files} files read`,
     '',
   );
   const sum = [r.summary.breakage, r.summary.behavior].filter(Boolean).join(' ');

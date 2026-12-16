@@ -215,6 +215,13 @@ const REPORT = /*__BUMPSCAN_DATA__*/null;
     arrow: ['M5 12h14', 'M13 6l6 6-6 6']
   };
   function fmt(n) { return n == null ? '-' : Number(n).toLocaleString('en-US'); }
+  function headTail() {
+    var q = ctx.requests;
+    if (!q) return '· dry run (no request sent)';
+    var calls = (REPORT.calls || []).slice(1);
+    var cached = calls.some(function (c) { return (c.cachedTokens || 0) > 0; });
+    return '· ' + q + ' question' + (q === 1 ? '' : 's') + (q > 1 && cached ? ' (2nd served from cache)' : '');
+  }
   function tok(n) {
     if (n == null) return '-';
     if (n >= 1e6) return (n / 1e6).toFixed(2).replace(/0$/, '') + 'M';
@@ -296,7 +303,7 @@ const REPORT = /*__BUMPSCAN_DATA__*/null;
     });
     return h('section', { class: 'card', 'aria-label': 'Context' }, [
       h('h2', null, 'Context'),
-      h('div', { class: 'big' }, [tok(ctx.totalTokens) + ' tokens ', h('small', null, '· ' + ctx.requests + ' request' + (ctx.requests === 1 ? '' : 's'))]),
+      h('div', { class: 'big' }, [tok(ctx.totalTokens) + '-token context ', h('small', null, headTail())]),
       bar, legend,
       h('div', { class: 'sub' }, fmt(ctx.files) + ' files · ' + ctx.excluded.length + ' excluded (budget)')
     ]);
