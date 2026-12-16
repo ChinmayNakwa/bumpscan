@@ -1,0 +1,41 @@
+# Copy to .github/workflows/bumpscan.yml in your repository.
+# For Dependabot PRs, also add SUBQ_API_KEY under Settings > Secrets > Dependabot.
+name: bumpscan
+on:
+  pull_request:
+    paths:
+      - package.json
+      - package-lock.json
+      - requirements*.txt
+      - pyproject.toml
+      - uv.lock
+      - poetry.lock
+
+permissions:
+  contents: read
+  pull-requests: write
+  security-events: write
+
+jobs:
+  bumpscan:
+    # Dependency-bot PRs only; remove this line to scan every dependency bump.
+    if: github.actor == 'dependabot[bot]' || github.actor == 'renovate[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # bumpscan diffs lockfiles between the PR base and head
+      - id: bumpscan
+        uses: OWNER/bumpscan@v0
+        with:
+          subq-api-key: ${{ secrets.SUBQ_API_KEY }}
+          fail-on: block
+      - uses: github/codeql-action/upload-sarif@v3
+        if: always() && steps.bumpscan.outputs.sarif-path != ''
+        with:
+          sarif_file: ${{ steps.bumpscan.outputs.sarif-path }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bumpscan-reports
+          path: bumpscan-out/

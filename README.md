@@ -97,6 +97,56 @@ Without a key, the pipeline is tested end to end against a mock Savant server (`
 
 bumpscan never executes package code. npm tarballs and PyPI wheels are downloaded, integrity-checked (SRI sha512 / sha256) and extracted with path-traversal guards (no symlinks, absolute paths or `..`), then only read. PyPI resolution uses `uv pip compile --only-binary :all:`, so sdists are never built. Patches are tested in a temp copy of your repo; your working tree is never modified. The fixtures are fictional packages whose payload stand-ins only talk to `127.0.0.1:4873`; they are never published and must never be installed or run.
 
+## GitHub Action
+
+Comment on dependency-bump PRs with the verdict and upload SARIF to code scanning. Copy to `.github/workflows/bumpscan.yml`:
+
+```yaml
+# Copy to .github/workflows/bumpscan.yml in your repository.
+# For Dependabot PRs, also add SUBQ_API_KEY under Settings > Secrets > Dependabot.
+name: bumpscan
+on:
+  pull_request:
+    paths:
+      - package.json
+      - package-lock.json
+      - requirements*.txt
+      - pyproject.toml
+      - uv.lock
+      - poetry.lock
+
+permissions:
+  contents: read
+  pull-requests: write
+  security-events: write
+
+jobs:
+  bumpscan:
+    # Dependency-bot PRs only; remove this line to scan every dependency bump.
+    if: github.actor == 'dependabot[bot]' || github.actor == 'renovate[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # bumpscan diffs lockfiles between the PR base and head
+      - id: bumpscan
+        uses: OWNER/bumpscan@v0
+        with:
+          subq-api-key: ${{ secrets.SUBQ_API_KEY }}
+          fail-on: block
+      - uses: github/codeql-action/upload-sarif@v3
+        if: always() && steps.bumpscan.outputs.sarif-path != ''
+        with:
+          sarif_file: ${{ steps.bumpscan.outputs.sarif-path }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bumpscan-reports
+          path: bumpscan-out/
+```
+
+Dependabot PRs cannot read regular repository secrets: add `SUBQ_API_KEY` as a *Dependabot secret* (Settings > Secrets and variables > Dependabot), in addition to any Actions secret.
+
 ## Architecture
 
 ```
