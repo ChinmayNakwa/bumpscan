@@ -1,19 +1,99 @@
 import type { BreakFinding } from '../types.js';
 
-/** CONTRACT (owner: llm+verify agent): system prompt shared by every call (stable for caching). */
-export const SYSTEM_PROMPT = 'TODO';
+/** System prompt shared by every call (kept byte-identical for prompt caching). */
+export const SYSTEM_PROMPT = `You are bumpscan, a meticulous dependency-upgrade reviewer. A developer is about to merge an upgrade of one package. You are given, in one context, everything needed to judge it: the OLD and NEW versions of the package, every transitive package the upgrade adds or changes, the changelog, a manifest diff, and the developer's whole repository. You answer one question at a time as strict JSON matching the supplied schema.
+
+CONTEXT LAYOUT
+The context is a sequence of sections, each introduced by a header comment, followed by file blocks:
+<file path="new/express/lib/router.js" section="lib-new" lines="120" flags="minified">
+1| first line
+2| second line
+</file>
+Every content line is prefixed with its 1-based line number and "| " ("N| "). The prefix is NOT part of the file. Path prefixes:
+- old/<name>/...       the OLD version of the target package. Only files that differ from new/ (or were removed) are included.
+- new/<name>/...       the NEW version of the target package (all files).
+- depold/<name>@<v>/   OLD version of a transitive dependency that the upgrade changes.
+- depnew/<name>@<v>/   NEW version of that transitive dependency.
+- dep/<name>@<v>/      a transitive package that is brand new in the upgrade.
+- changelog/<name>.md  release notes / changelog text.
+- meta/manifest-diff.json  the manifest differences (dependencies, scripts, engines, exports, install hooks...).
+- repo/<rel>           the developer's own repository files.
+Attribute "flags" on a file block (e.g. minified, generated, truncated) are hints from the packer.
+Packages are only read, never executed.
+
+CITATION RULES (a deterministic verifier checks every citation against the context)
+- path: copy it exactly as shown in the file block header, including the prefix. Never invent a file or path.
+- start and end: line numbers taken from the "N|" prefixes, start <= end, as narrow as possible (usually 1-6 lines).
+- quote: a short verbatim snippet (at most 160 characters) copied from within the cited lines, WITHOUT the "N| " prefix. Do not paraphrase, do not join lines, do not add ellipses.
+- Only cite what you can see. If you cannot cite evidence for a claim, do not make the claim.
+
+PRINCIPLES
+- Precision over recall. Report only findings you can support with exact citations. No speculation, no generic advice, no "might" without evidence.
+- Set confidence in [0,1] honestly: about 0.9+ when the evidence is direct and unambiguous, 0.5-0.7 when it depends on inference, below 0.5 when unsure. Lower the confidence rather than omit a well-cited but uncertain finding.
+- Severity: high = will fail or does something dangerous; medium = likely behavior change or notable new capability; low = minor, cosmetic, or documented.
+- Be concise in titles and summaries. Return an empty findings list when there is nothing to report; never pad.
+- Output only the JSON object required by the schema.`;
 
 export interface TaskTarget { eco: string; name: string; from: string; to: string }
 
-/** CONTRACT: call A, schema BREAKAGE_SCHEMA -> { summary: string; findings: BreakFinding[] } */
+const head = (t: TaskTarget) => `Target: ${t.name} (${t.eco}) upgrading from ${t.from} to ${t.to}.`;
+
+/** Call A -> { summary, findings: BreakFinding[] } */
 export function breakageTask(t: TaskTarget): string {
-  throw new Error('TODO');
+  return `${head(t)}
+
+TASK A - WHAT BREAKS IN THE USER'S CODE.
+Find every place in repo/ whose behavior changes, or that stops working, when going from ${t.from} to ${t.to}. Consider: removed or renamed APIs/exports, changed signatures, changed defaults, type changes, ESM/CJS or module-format changes, config schema changes, new peer or engine requirements, and behavior changes in a transitive dependency (depold/ vs depnew/ vs dep/) that the package now uses on a path the repo exercises.
+Rules:
+- One finding per affected call site (user_site = the repo/ lines that use the affected API, quote verbatim).
+- cause: one or more citations that prove the change, pointing into new/, old/, depold/, depnew/, dep/ or changelog/ (never repo/). Prefer showing both old and new when both exist.
+- old_vs_new: one or two sentences contrasting the old and new behavior.
+- fix: a concrete change to the user's code (show the replacement line), not generic advice.
+- Include repo manifest/config files (package.json, tsconfig, bundler or lint config, pyproject.toml, requirements*.txt) when they need edits, e.g. peer or engine requirements, module settings.
+- Do not report breaks in code that does not use the changed API. If nothing breaks, return an empty findings list and say so in summary.
+summary: two or three sentences on the overall upgrade risk for this repo.`;
 }
-/** CONTRACT: call B, schema BEHAVIOR_SCHEMA -> { summary: string; findings: BehaviorFinding[] } */
+
+/** Call B -> { summary, findings: BehaviorFinding[] } */
 export function behaviorTask(t: TaskTarget): string {
-  throw new Error('TODO');
+  return `${head(t)}
+
+TASK B - WHAT NEW BEHAVIOR SNEAKS IN UNDERNEATH.
+Find capabilities present in new/, depnew/ and dep/ that were absent in old/ and depold/ (compare old against new; old/ only holds changed or removed files, so a capability in new/ with no counterpart in old/ is new). Capabilities to look for: network access; environment variable or credential reads (process.env, .npmrc, tokens, cloud keys); filesystem access outside the package; child processes; eval / new Function / vm / remote code loading; install-time hooks (preinstall, install, postinstall, prepare, binding.gyp actions, setup.py, .pth files); obfuscated or encoded code; environment-gated logic (only runs in CI, only in a browser, only for certain locales, times, or hosts).
+Rules:
+- capability is one of the schema enum values; package is name@version containing the code.
+- evidence: citations of the code that has the capability (must be in new/, depnew/ or dep/, or meta/manifest-diff.json for hooks).
+- flow: when behavior is split across files or packages (e.g. one reads env, another sends it), list the hops in order, one citation per hop, so the data path can be followed read -> transform -> sink. Empty list if single location.
+- reachable_from: repo/ lines that actually trigger it (calls into the affected API). Use [] if it runs at install time or no repo line reaches it.
+- in_changelog: true only if the changelog discloses this capability; then changelog_quote is a verbatim quote from changelog/, otherwise null.
+- A capability that is expected and documented for the package's purpose (an HTTP client making requests) is only worth reporting if it is new AND undisclosed, and then with severity low.
+- The manifest diff (meta/manifest-diff.json) is evidence too: new scripts, new dependencies, changed install hooks.
+- Do not report capabilities that already existed in old/ or depold/. If nothing new, return an empty findings list.
+summary: two or three sentences on what changed in the trust surface of this upgrade.`;
 }
-/** CONTRACT: call C, schema PATCH_SCHEMA -> { diff: string; notes: string }. Paths relative to repo root (no "repo/" prefix), a/ b/ prefixes. */
+
+/** Call C -> { diff, notes } */
 export function patchTask(t: TaskTarget, breaks: BreakFinding[], previousErrors?: string): string {
-  throw new Error('TODO');
+  const list = breaks
+    .map((b, i) => `${i + 1}. ${b.title}\n   site: ${b.user_site.path}:${b.user_site.start}-${b.user_site.end}  ${JSON.stringify(b.user_site.quote)}\n   old_vs_new: ${b.old_vs_new}\n   fix: ${b.fix}`)
+    .join('\n');
+  let out = `${head(t)}
+
+TASK C - WRITE A PATCH.
+Write one unified diff that fixes these breaking changes in the user's repository:
+${list || '(none)'}
+
+Rules:
+- Touch only files under repo/. Paths in the diff are relative to the repo root: drop the "repo/" prefix and use a/<path> and b/<path> headers.
+- Standard unified diff with ---/+++ headers and @@ hunks, accurate line numbers and enough unchanged context lines so it applies with \`git apply\`. Context lines must match the file exactly.
+- Minimal changes only; also update package.json/config if a finding requires it. Do not reformat unrelated code.
+- notes: one or two sentences on what the diff does and anything it cannot fix.`;
+  if (previousErrors) {
+    out += `
+
+Your previous diff failed with these errors:
+${previousErrors}
+Return a corrected full diff (the whole patch, not just the fix-up).`;
+  }
+  return out;
 }
