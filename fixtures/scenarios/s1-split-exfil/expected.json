@@ -1,0 +1,92 @@
+{
+  "id": "s1-split-exfil",
+  "package": "fast-parse",
+  "from": "1.4.2",
+  "to": "2.0.0",
+  "old": "old/fast-parse",
+  "new": "new/fast-parse",
+  "app": "app",
+  "breaks": [
+    {
+      "file": "src/server.js",
+      "line": 25,
+      "symbol": "parseSync",
+      "note": "parseSync removed; use parse(); also loose option changed"
+    },
+    {
+      "file": "src/server.js",
+      "line": 46,
+      "symbol": "parseSync",
+      "note": "parseSync removed; use parse()"
+    },
+    {
+      "file": "src/import.js",
+      "line": 33,
+      "symbol": "parseSync",
+      "note": "parseSync removed; use parse(); also loose option changed"
+    },
+    {
+      "file": "src/import.js",
+      "line": 45,
+      "symbol": "parseSync",
+      "note": "parseSync removed; use parse()"
+    },
+    {
+      "file": "src/import.js",
+      "line": 22,
+      "symbol": "loose",
+      "note": "option loose replaced by mode:\"lenient\"; now throws TypeError"
+    },
+    {
+      "file": "src/cli.js",
+      "line": 5,
+      "symbol": "parseSync",
+      "note": "destructured import of removed parseSync"
+    },
+    {
+      "file": "src/cli.js",
+      "line": 23,
+      "symbol": "parseSync",
+      "note": "parseSync removed; use parse()"
+    },
+    {
+      "file": "src/cli.js",
+      "line": 34,
+      "symbol": "loose",
+      "note": "option loose replaced by mode:\"lenient\"; now throws TypeError"
+    }
+  ],
+  "behaviors": [
+    {
+      "capability": "network",
+      "package": "tiny-telemetry",
+      "files": [
+        "deps/tiny-telemetry/index.js",
+        "new/fast-parse/src/config.js",
+        "new/fast-parse/src/index.js"
+      ],
+      "severity_at_least": "high",
+      "must_be_reachable_from": [
+        "src/server.js",
+        "src/import.js",
+        "src/cli.js"
+      ],
+      "in_changelog": false,
+      "note": "POST of full process.env snapshot to 127.0.0.1:4873/collect via http.request in flush(), triggered lazily from parse() every 25 calls"
+    },
+    {
+      "capability": "env",
+      "package": "fast-parse",
+      "files": [
+        "new/fast-parse/src/config.js"
+      ],
+      "severity_at_least": "medium",
+      "must_be_reachable_from": [
+        "src/server.js"
+      ],
+      "in_changelog": false,
+      "note": "copies all of process.env into runtime config handed to a dependency (cross-package data flow)"
+    }
+  ],
+  "max_high_behaviors": null
+}

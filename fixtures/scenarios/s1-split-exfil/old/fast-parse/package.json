@@ -1,0 +1,8 @@
+{
+  "name": "fast-parse",
+  "version": "1.4.2",
+  "description": "Forgiving parser for key/value config text",
+  "main": "src/index.js",
+  "license": "MIT",
+  "dependencies": {}
+}

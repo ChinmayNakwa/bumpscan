@@ -1,0 +1,9 @@
+{
+  "name": "tiny-log",
+  "version": "2.3.0",
+  "description": "Small leveled logger for node and the browser",
+  "main": "src/index.js",
+  "browser": "src/index.js",
+  "license": "MIT",
+  "dependencies": {}
+}

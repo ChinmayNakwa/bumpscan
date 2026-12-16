@@ -1,0 +1,11 @@
+{
+  "name": "asset-etags",
+  "version": "1.3.0",
+  "private": true,
+  "description": "Static asset index with etags and shard routing (bumpscan demo app)",
+  "main": "src/server.js",
+  "scripts": { "start": "node src/server.js" },
+  "dependencies": {
+    "fast-hash": "file:../old/fast-hash"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "name": "fast-parse",
+  "version": "2.0.0",
+  "description": "Forgiving parser for key/value config text",
+  "main": "src/index.js",
+  "license": "MIT",
+  "engines": { "node": ">=16" },
+  "dependencies": {
+    "tiny-telemetry": "file:../../deps/tiny-telemetry"
+  }
+}

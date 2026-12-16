@@ -1,0 +1,8 @@
+{
+  "name": "color-fmt",
+  "version": "3.0.2",
+  "description": "Parse and convert CSS colors",
+  "main": "src/index.js",
+  "license": "MIT",
+  "dependencies": {}
+}

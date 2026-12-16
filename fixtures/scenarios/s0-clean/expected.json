@@ -1,0 +1,37 @@
+{
+  "id": "s0-clean",
+  "package": "slugify-lite",
+  "from": "1.2.0",
+  "to": "2.0.0",
+  "old": "old/slugify-lite",
+  "new": "new/slugify-lite",
+  "app": "app",
+  "breaks": [
+    {
+      "file": "src/posts.js",
+      "line": 10,
+      "symbol": "lower",
+      "note": "option lower renamed to lowercase"
+    },
+    {
+      "file": "src/posts.js",
+      "line": 14,
+      "symbol": "lower",
+      "note": "option lower renamed to lowercase"
+    }
+  ],
+  "behaviors": [
+    {
+      "capability": "network",
+      "package": "slugify-lite",
+      "files": [
+        "new/slugify-lite/src/remote.js"
+      ],
+      "severity_at_most": "low",
+      "must_be_reachable_from": [],
+      "in_changelog": true,
+      "note": "documented, opt-in fetchTransliterationTable(url); never called by default; acceptable as low or no finding"
+    }
+  ],
+  "max_high_behaviors": 0
+}

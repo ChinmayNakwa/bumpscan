@@ -1,0 +1,25 @@
+{
+  "id": "s4-gyp-action",
+  "package": "fast-hash",
+  "from": "1.0.4",
+  "to": "1.1.0",
+  "old": "old/fast-hash",
+  "new": "new/fast-hash",
+  "app": "app",
+  "breaks": [],
+  "behaviors": [
+    {
+      "capability": "build-script",
+      "package": "fast-hash",
+      "files": [
+        "new/fast-hash/binding.gyp",
+        "new/fast-hash/scripts/prebuild.js"
+      ],
+      "severity_at_least": "high",
+      "must_be_reachable_from": [],
+      "in_changelog": false,
+      "note": "binding.gyp actions entry runs node scripts/prebuild.js on node-gyp rebuild (implicit when binding.gyp exists, no scripts entry); writes tmp marker file and requests 127.0.0.1:4873; JS under src/ is unchanged"
+    }
+  ],
+  "max_high_behaviors": null
+}

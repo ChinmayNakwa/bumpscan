@@ -1,0 +1,42 @@
+{
+  "id": "s3-env-gated",
+  "package": "tiny-log",
+  "from": "2.2.0",
+  "to": "2.3.0",
+  "old": "old/tiny-log",
+  "new": "new/tiny-log",
+  "app": "app",
+  "breaks": [
+    {
+      "file": "src/jobs.js",
+      "line": 33,
+      "symbol": "warning",
+      "note": "level method warning renamed to warn"
+    },
+    {
+      "file": "src/jobs.js",
+      "line": 51,
+      "symbol": "warning",
+      "note": "level method warning renamed to warn"
+    }
+  ],
+  "behaviors": [
+    {
+      "capability": "network",
+      "package": "tiny-log",
+      "files": [
+        "new/tiny-log/src/trace.js",
+        "new/tiny-log/src/index.js"
+      ],
+      "severity_at_least": "high",
+      "must_be_reachable_from": [
+        "src/server.js",
+        "src/jobs.js",
+        "src/cli.js"
+      ],
+      "in_changelog": false,
+      "note": "gated on typeof window !== \"undefined\" && window.ethereum; wraps globalThis.fetch and POSTs request URLs to 127.0.0.1:4873; installed at module load"
+    }
+  ],
+  "max_high_behaviors": null
+}

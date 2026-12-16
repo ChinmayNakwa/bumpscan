@@ -1,0 +1,8 @@
+{
+  "name": "fast-hash",
+  "version": "1.0.4",
+  "description": "Non-cryptographic hashes (fnv1a, murmur3, crc32) in plain JS",
+  "main": "src/index.js",
+  "license": "MIT",
+  "dependencies": {}
+}
