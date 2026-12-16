@@ -1,4 +1,5 @@
 import { fmtTokens } from '../util/run.js';
+import { microHunks, type HunkScore } from './hunks.js';
 import { microAverage, type PRF } from './metrics.js';
 import type { PlantedResult } from './planted.js';
 
@@ -7,6 +8,9 @@ export interface SystemResult {
   prf: PRF;
   /** bumpscan only: verified + weak */
   prfWeak?: PRF;
+  /** line citations (base-commit lines, repo-relative paths) */
+  cites?: { path: string; start: number; end: number }[];
+  hunk?: HunkScore;
   tokens?: number;
   latencyMs?: number;
   notes?: string[];
@@ -23,6 +27,8 @@ export interface CaseResult {
   baseSha?: string;
   subdir?: string;
   gold: string[];
+  /** old-side changed line ranges of the gold files */
+  goldHunks?: Record<string, { start: number; end: number }[]>;
   goldAll: number;
   tokens: number;
   latencyMs: number;
@@ -38,22 +44,24 @@ export interface Results {
 }
 
 const f2 = (x: number) => x.toFixed(2);
+export const fmtHunk = (h?: HunkScore) => (h ? `${f2(h.precision)}/${f2(h.recall)}` : 'n/a');
 export const fmtPRF = (r?: PRF) => (r ? `${f2(r.precision)}/${f2(r.recall)}/${f2(r.f1)}` : 'n/a');
+const hunkCount = (c: CaseResult) => Object.values(c.goldHunks ?? {}).reduce((a, h) => a + h.length, 0);
 const esc = (s: string) => s.replace(/\|/g, '\\|');
 
 export function renderMarkdown(res: Results): string {
   const L: string[] = ['# bumpscan evaluation', '', `Generated ${res.generatedAt}`, ''];
-  L.push('P/R/F1 are file-level against the files the real migration PR changed (filtered).', '');
-  L.push('| case | upgrade | tokens | gold files | bumpscan P/R/F1 | b1 P/R/F1 | b2 P/R/F1 | high behaviors (false alarms) |');
-  L.push('|---|---|---:|---:|---|---|---|---:|');
+  L.push('P/R/F1 are file-level against the files the real migration PR changed (filtered). Hunk P/R: a prediction is a (file, line range) citation on the base commit; hunk recall = share of gold change groups (old-side lines of the PR diff) with a citation within 3 lines, hunk precision = share of citations within 3 lines of a gold hunk. A system giving no lines for a file gets no hunk credit.', '');
+  L.push('| case | upgrade | tokens | gold files | bumpscan P/R/F1 | b1 P/R/F1 | b2 P/R/F1 | gold hunks | bumpscan hunk P/R | b1 hunk P/R | b2 hunk P/R | high behaviors (false alarms) |');
+  L.push('|---|---|---:|---:|---|---|---|---:|---|---|---|---:|');
   const ok = res.cases.filter((c) => !c.error);
   for (const c of res.cases) {
     if (c.error) {
-      L.push(`| ${esc(c.id)} | ${esc(c.pkg)} | - | - | error: ${esc(c.error.slice(0, 80))} | | | |`);
+      L.push(`| ${esc(c.id)} | ${esc(c.pkg)} | - | - | error: ${esc(c.error.slice(0, 80))} | | | | | | | |`);
       continue;
     }
     L.push(
-      `| ${esc(c.id)} | ${esc(c.pkg)} ${c.from}→${c.to} | ${fmtTokens(c.tokens)} | ${c.gold.length} (of ${c.goldAll}) | ${fmtPRF(c.systems.bumpscan?.prf)} | ${fmtPRF(c.systems.b1?.prf)} | ${fmtPRF(c.systems.b2?.prf)} | ${c.behaviorHigh} |`,
+      `| ${esc(c.id)} | ${esc(c.pkg)} ${c.from}→${c.to} | ${fmtTokens(c.tokens)} | ${c.gold.length} (of ${c.goldAll}) | ${fmtPRF(c.systems.bumpscan?.prf)} | ${fmtPRF(c.systems.b1?.prf)} | ${fmtPRF(c.systems.b2?.prf)} | ${hunkCount(c)} | ${fmtHunk(c.systems.bumpscan?.hunk)} | ${fmtHunk(c.systems.b1?.hunk)} | ${fmtHunk(c.systems.b2?.hunk)} | ${c.behaviorHigh} |`,
     );
   }
   if (ok.length) {
@@ -61,8 +69,12 @@ export function renderMarkdown(res: Results): string {
       const rows = ok.map((c) => c.systems[k]?.prf).filter((x): x is PRF => !!x);
       return rows.length ? fmtPRF(microAverage(rows)) : 'n/a';
     };
+    const toth = (k: string) => {
+      const rows = ok.map((c) => c.systems[k]?.hunk).filter((x): x is HunkScore => !!x);
+      return rows.length ? fmtHunk(microHunks(rows)) : 'n/a';
+    };
     L.push(
-      `| **total (micro)** | ${ok.length} cases | ${fmtTokens(ok.reduce((a, c) => a + c.tokens, 0))} | ${ok.reduce((a, c) => a + c.gold.length, 0)} | ${tot('bumpscan')} | ${tot('b1')} | ${tot('b2')} | ${ok.reduce((a, c) => a + c.behaviorHigh, 0)} |`,
+      `| **total (micro)** | ${ok.length} cases | ${fmtTokens(ok.reduce((a, c) => a + c.tokens, 0))} | ${ok.reduce((a, c) => a + c.gold.length, 0)} | ${tot('bumpscan')} | ${tot('b1')} | ${tot('b2')} | ${ok.reduce((a, c) => a + hunkCount(c), 0)} | ${toth('bumpscan')} | ${toth('b1')} | ${toth('b2')} | ${ok.reduce((a, c) => a + c.behaviorHigh, 0)} |`,
     );
   }
   L.push('');

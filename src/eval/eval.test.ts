@@ -147,7 +147,7 @@ describe('markdown', () => {
       planted: [],
     };
     const md = renderMarkdown(res);
-    expect(md).toContain('| c1 | express 4.0.0→5.0.0 | 120K | 2 (of 5) | 1.00/1.00/1.00 | 0.50/0.50/0.50 | 0.00/0.00/0.00 | 1 |');
+    expect(md).toContain('| c1 | express 4.0.0→5.0.0 | 120K | 2 (of 5) | 1.00/1.00/1.00 | 0.50/0.50/0.50 | 0.00/0.00/0.00 | 0 | n/a | n/a | n/a | 1 |');
     expect(md).toContain('**total (micro)**');
     expect(md).toContain('error: boom');
   });

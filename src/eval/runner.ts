@@ -3,11 +3,13 @@ import path from 'node:path';
 import { runBaselinesFor } from './run-baselines.js';
 import { fetchPr } from './github.js';
 import { concreteVersion, findVersionChange, goldFiles } from './manifest.js';
+import { goldHunks, scoreHunks } from './hunks.js';
 import { prf } from './metrics.js';
 import { installedVersion, remoteInstalledVersion } from './lockfile.js';
 import { runPlanted } from './planted.js';
 import { renderMarkdown, type CaseResult, type Results } from './render.js';
 import type { EvalCase } from './cases.js';
+import { renderHtml } from '../report/html.js';
 import { scan } from '../scan.js';
 import { cacheRoot, runOk, run } from '../util/run.js';
 
@@ -54,7 +56,7 @@ export async function runEval(opts: {
     log(`case ${c.id}`);
     let r: CaseResult;
     try {
-      r = await runCase(c, baselines, log);
+      r = await runCase(c, baselines, opts.outDir, log);
     } catch (e) {
       r = {
         id: c.id, repo: c.repo, pr: c.pr, pkg: c.pkg, gold: [], goldAll: 0, tokens: 0, latencyMs: 0,
@@ -87,7 +89,7 @@ export async function ensureCheckout(repo: string, sha: string): Promise<string>
   return dir;
 }
 
-async function runCase(c: EvalCase, baselines: string[], log: (m: string) => void): Promise<CaseResult> {
+async function runCase(c: EvalCase, baselines: string[], outDir: string, log: (m: string) => void): Promise<CaseResult> {
   const pr = await fetchPr(c.repo, c.pr);
   let from = c.from;
   let to = c.to;
@@ -98,6 +100,7 @@ async function runCase(c: EvalCase, baselines: string[], log: (m: string) => voi
     to = await concreteVersion(c.pkg, vc.to);
   }
   const gold = goldFiles(pr.files.map((f) => f.filename), c.subdir, c.eco);
+  const hunks = goldHunks(pr.files, c.subdir, c.eco);
   const checkout = await ensureCheckout(c.repo, pr.baseSha);
   const repoDir = c.subdir ? path.join(checkout, c.subdir) : checkout;
   if (!c.from) {
@@ -128,14 +131,26 @@ async function runCase(c: EvalCase, baselines: string[], log: (m: string) => voi
   ];
   const verified = sitePaths(['verified']);
   const weak = sitePaths(['verified', 'weak']);
+  const caseDir = path.join(outDir, c.id);
+  await fs.mkdir(caseDir, { recursive: true });
+  await fs.writeFile(path.join(caseDir, 'report.json'), JSON.stringify(report, null, 2));
+  await fs.writeFile(path.join(caseDir, 'report.html'), await renderHtml(report));
+  const cites = report.breaks
+    .filter((b) => b.status === 'verified')
+    .flatMap((b) => [b.finding.user_site, ...b.finding.cause])
+    .filter((ct) => ct.path.startsWith('repo/'))
+    .map((ct) => ({ path: ct.path.replace(/^repo\//, ''), start: ct.start, end: ct.end }));
   const systems: CaseResult['systems'] = {
-    bumpscan: { predicted: verified, prf: prf(verified, gold), prfWeak: prf(weak, gold), tokens: report.context.totalTokens, latencyMs },
+    bumpscan: { predicted: verified, prf: prf(verified, gold), prfWeak: prf(weak, gold), cites, hunk: scoreHunks(cites, hunks), tokens: report.context.totalTokens, latencyMs },
   };
-  const bl = await runBaselinesFor(baselines, { caseId: c.id, eco: c.eco, pkg: c.pkg, from, to, repoDir }, gold, log);
+  const bl = await runBaselinesFor(baselines, { caseId: c.id, eco: c.eco, pkg: c.pkg, from, to, repoDir }, gold, hunks, log);
+  for (const [n, sr] of Object.entries(bl)) {
+    await fs.writeFile(path.join(caseDir, `${n}.json`), JSON.stringify(sr, null, 2));
+  }
   Object.assign(systems, bl);
   return {
     id: c.id, repo: c.repo, pr: c.pr, pkg: c.pkg, from, to, baseSha: pr.baseSha, subdir: c.subdir,
-    gold, goldAll: pr.files.length, tokens: report.context.totalTokens, latencyMs,
+    gold, goldHunks: hunks, goldAll: pr.files.length, tokens: report.context.totalTokens, latencyMs,
     behaviorHigh: report.behaviors.filter((b) => b.status === 'verified' && b.finding.severity === 'high').length,
     systems,
   };

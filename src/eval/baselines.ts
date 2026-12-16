@@ -49,6 +49,8 @@ export interface BaselineInput {
 
 export interface BaselineOutput {
   predicted: string[];
+  /** line citations (1-based, base commit); files without lines get no hunk credit */
+  cites: { path: string; start: number; end: number }[];
   tokens: number;
   latencyMs: number;
   notes: string[];
@@ -88,6 +90,17 @@ export function containsIdentifier(text: string, ids: string[]): boolean {
   return ids.some((id) => new RegExp(`(?<![\\w$])${escapeRe(id)}(?![\\w$])`).test(text));
 }
 
+/** 1-based lines of `text` containing any of the identifiers (the grep hits). */
+export function grepLines(text: string, ids: string[]): number[] {
+  const re = new RegExp(`(?<![\\w$])(?:${ids.map(escapeRe).join('|')})(?![\\w$])`);
+  const out: number[] = [];
+  if (!ids.length) return out;
+  text.split('\n').forEach((l, k) => {
+    if (re.test(l)) out.push(k + 1);
+  });
+  return out;
+}
+
 export async function runB2(i: BaselineInput): Promise<BaselineOutput> {
   const t0 = Date.now();
   const dir = await newPkgDir(i);
@@ -98,7 +111,10 @@ export async function runB2(i: BaselineInput): Promise<BaselineOutput> {
   const predicted = files
     .filter((f) => importsAny(f.text, names) && containsIdentifier(f.text, ids))
     .map((f) => f.rel);
-  return { predicted, tokens: 0, latencyMs: Date.now() - t0, notes: [`${ids.length} identifiers`] };
+  const cites = files
+    .filter((f) => predicted.includes(f.rel))
+    .flatMap((f) => grepLines(f.text, ids).map((n) => ({ path: f.rel, start: n, end: n })));
+  return { predicted, cites, tokens: 0, latencyMs: Date.now() - t0, notes: [`${ids.length} identifiers`] };
 }
 
 // ---------- b1: same model, small context ----------
@@ -153,14 +169,18 @@ export async function runB1(i: BaselineInput, concurrency = 4): Promise<Baseline
         cacheKey: `b1-${i.caseId}`,
         effort: 'low',
       });
-      return r.data.affected ? f.rel : null;
+      if (!r.data.affected) return null;
+      const lines = (r.data.lines ?? []).filter((n) => Number.isInteger(n) && n >= 1);
+      return { rel: f.rel, lines };
     } catch (e) {
       notes.push(`${f.rel}: ${(e as Error).message.split('\n')[0]}`);
       return null;
     }
   });
+  const hits = res.filter((x): x is { rel: string; lines: number[] } => !!x);
   return {
-    predicted: res.filter((x): x is string => !!x),
+    predicted: hits.map((h) => h.rel),
+    cites: hits.flatMap((h) => h.lines.map((n) => ({ path: h.rel, start: n, end: n }))),
     tokens,
     latencyMs: Date.now() - t0,
     notes: notes.slice(0, 10),
