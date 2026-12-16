@@ -50,7 +50,23 @@ export interface ScanResult {
 
 export const TOOL_VERSION = '0.1.0';
 
-async function localFlags(p: ResolvedPkg): Promise<PkgFlags> {
+async function hasNativeFile(dir: string, depth = 0): Promise<boolean> {
+  if (depth > 4) return false;
+  let ents;
+  try {
+    ents = await fs.readdir(dir, { withFileTypes: true });
+  } catch {
+    return false;
+  }
+  for (const e of ents) {
+    if (e.isSymbolicLink() || e.name === 'node_modules') continue;
+    if (e.isFile() && (e.name === 'binding.gyp' || e.name.endsWith('.node'))) return true;
+    if (e.isDirectory() && (await hasNativeFile(path.join(dir, e.name), depth + 1))) return true;
+  }
+  return false;
+}
+
+export async function localFlags(p: ResolvedPkg, isAdded = false): Promise<PkgFlags> {
   const flags: string[] = [];
   const dir = p.localDir;
   if (dir) {
@@ -58,12 +74,11 @@ async function localFlags(p: ResolvedPkg): Promise<PkgFlags> {
       const m = JSON.parse(await fs.readFile(path.join(dir, 'package.json'), 'utf8'));
       for (const hook of ['preinstall', 'install', 'postinstall']) if (m.scripts?.[hook]) flags.push(`${hook}-script`);
       if (m.gypfile) flags.push('native-build');
+      if (isAdded && !m.repository) flags.push('no-repository');
     } catch {
       /* no manifest */
     }
-    if (await fs.stat(path.join(dir, 'binding.gyp')).then(() => true, () => false)) {
-      if (!flags.includes('native-build')) flags.push('native-build');
-    }
+    if (!flags.includes('native-build') && (await hasNativeFile(dir))) flags.push('native-build');
   }
   return { name: p.name, version: p.version, flags };
 }
@@ -96,7 +111,7 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
   const name = spec.eco === 'local' ? oldTree.root.name : newTree.root.name;
 
   const flagFn = async (p: ResolvedPkg, prev?: string): Promise<PkgFlags> =>
-    spec.eco === 'npm' ? npmFlags(p.name, p.version, prev) : spec.eco === 'pypi' ? pypiFlags(p.name, p.version, prev) : localFlags(p);
+    spec.eco === 'npm' ? npmFlags(p.name, p.version, prev) : spec.eco === 'pypi' ? pypiFlags(p.name, p.version, prev) : localFlags(p, prev === undefined);
   const flagged = [
     { p: newTree.root, prev: oldTree.root.version },
     ...diff.added.map((p) => ({ p, prev: undefined as string | undefined })),

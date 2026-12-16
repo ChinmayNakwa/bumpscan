@@ -96,7 +96,11 @@ export function formatTerminal(report: Report): string {
   // deps
   const d = report.deps;
   const flags = (n: string) => report.deps.flags.filter((f) => f.name === n).flatMap((f) => f.flags).map((f) => pc.red(`(${f})`));
+  const rootFlags = flags(report.target.name);
   const chips = [
+    ...(rootFlags.length && !d.changed.some((c) => c.name === report.target.name)
+      ? [[pc.bold(`${report.target.name} ${report.target.to}`), ...rootFlags].join(' ')]
+      : []),
     ...d.added.map((p) => [pc.green(`+ ${p.name}@${p.version}`), ...flags(p.name)].join(' ')),
     ...d.changed.map((p) => [pc.yellow(`~ ${p.name} ${p.from} -> ${p.to}`), ...flags(p.name)].join(' ')),
     ...d.removed.map((p) => pc.red(`- ${p.name}@${p.version}`)),

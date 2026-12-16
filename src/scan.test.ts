@@ -3,7 +3,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { scan } from './scan.js';
+import { scan, localFlags } from './scan.js';
 import { renderHtml } from './report/html.js';
 import type { Report } from './types.js';
 
@@ -81,5 +81,23 @@ describe('scan (local mode, mock Savant)', () => {
     });
     expect(tasks).toHaveLength(0);
     expect(report.verdict.level).toBe('GO');
+  });
+});
+
+describe('local flags', () => {
+  it('flags install hooks, native builds and missing repository on added deps', async () => {
+    const f = path.resolve('fixtures/scenarios');
+    const s2 = await localFlags({ eco: 'local', name: 'color-fmt', version: '3.1.0', localDir: path.join(f, 's2-install-hook/new/color-fmt') });
+    expect(s2.flags).toContain('preinstall-script');
+    const s4 = await localFlags({ eco: 'local', name: 'fast-hash', version: '1.1.0', localDir: path.join(f, 's4-gyp-action/new/fast-hash') });
+    expect(s4.flags).toContain('native-build');
+    const { report } = await scan({
+      spec: { eco: 'local', name: 'fast-parse', from: '1.4.2', to: '2.0.0' },
+      localOld: path.join(S1, 'old/fast-parse'),
+      localNew: path.join(S1, 'new/fast-parse'),
+      repoDir: path.join(S1, 'app'),
+      dryRun: true,
+    });
+    expect(report.deps.flags.find((x) => x.name === 'tiny-telemetry')?.flags).toContain('no-repository');
   });
 });
