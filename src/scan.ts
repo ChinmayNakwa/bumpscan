@@ -13,7 +13,7 @@ import type {
 import type { UpgradeSpec } from './resolve/spec.js';
 import { diffTrees } from './resolve/diff.js';
 import { resolveNpmTree, resolveNpmVersion, npmFlags } from './resolve/npm.js';
-import { resolvePypiTree, resolvePypiVersion, pypiFlags } from './resolve/pypi.js';
+import { resolvePypiTrees, resolvePypiVersion, pypiFlags } from './resolve/pypi.js';
 import { resolveLocalTree } from './resolve/local.js';
 import { fetchPkg } from './fetch/fetcher.js';
 import { pack } from './pack/packer.js';
@@ -91,10 +91,12 @@ async function resolveTrees(opts: ScanOptions, log: (m: string) => void): Promis
     return { from: oldTree.root.version, to: newTree.root.version, oldTree, newTree };
   }
   const resolveVersion = spec.eco === 'npm' ? resolveNpmVersion : resolvePypiVersion;
-  const resolveTree = spec.eco === 'npm' ? resolveNpmTree : resolvePypiTree;
   const [from, to] = await Promise.all([resolveVersion(spec.name, spec.from), resolveVersion(spec.name, spec.to)]);
   log(`resolved ${spec.name} ${from} -> ${to}`);
-  const [oldTree, newTree] = await Promise.all([resolveTree(spec.name, from), resolveTree(spec.name, to)]);
+  const [oldTree, newTree] =
+    spec.eco === 'npm'
+      ? await Promise.all([resolveNpmTree(spec.name, from), resolveNpmTree(spec.name, to)])
+      : await resolvePypiTrees(spec.name, from, to);
   return { from, to, oldTree, newTree };
 }
 

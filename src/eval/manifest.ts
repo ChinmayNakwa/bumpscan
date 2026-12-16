@@ -86,7 +86,8 @@ const GOLD_EXCLUDE: RegExp[] = [
 const PY_GOLD_EXCLUDE: RegExp[] = [
   /(^|\/)(setup\.py|setup\.cfg|pyproject\.toml|tox\.ini|MANIFEST\.in|Pipfile)$/,
   /(^|\/)requirements[^/]*\.(txt|in)$/,
-  /\.(lock|rst|ipynb|json|ya?ml|toml|cfg|ini)$/i,
+  /(^|\/)(package-lock|npm-shrinkwrap)\.json$/,
+  /\.(lock|rst|ipynb|ya?ml|toml|cfg|ini)$/i,
 ];
 
 export function isGoldFile(p: string, eco: 'npm' | 'pypi' = 'npm'): boolean {

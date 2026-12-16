@@ -51,6 +51,13 @@ describe('gold filtering', () => {
   });
 });
 
+describe('pypi gold filtering', () => {
+  it('keeps json source/fixtures, drops lockfiles and manifests', () => {
+    const files = ['pkg/data/schema.json', 'tests/fixtures/a.json', 'pkg/a.py', 'package-lock.json', 'poetry.lock', 'uv.lock', 'Pipfile.lock', 'requirements-dev.txt', 'pyproject.toml', 'setup.cfg'];
+    expect(goldFiles(files, undefined, 'pypi')).toEqual(['pkg/a.py', 'pkg/data/schema.json', 'tests/fixtures/a.json']);
+  });
+});
+
 describe('metrics', () => {
   it('computes P/R/F1', () => {
     const r = prf(['a', 'b', 'c'], ['b', 'c', 'd', 'e']);

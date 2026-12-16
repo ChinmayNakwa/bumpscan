@@ -3,7 +3,6 @@ import { fetchJson, run } from '../util/run.js';
 import { normalizePypiName } from './spec.js';
 
 const PYPI = process.env.BUMPSCAN_PYPI ?? 'https://pypi.org/pypi';
-const PY_VERSION = process.env.BUMPSCAN_PYTHON ?? '3.12';
 
 /**
  * Picks the file to read for a release. Wheels first: reading a wheel never runs code,
@@ -53,10 +52,42 @@ export function excludeNewerCutoff(uploadIso: string): string {
   return new Date(Date.parse(uploadIso) + 86_400_000).toISOString().replace(/\.\d+Z$/, 'Z');
 }
 
+/**
+ * Newest CPython released (stable) at least ~6 months before the upload, so old releases
+ * resolve against wheels that existed for their era. BUMPSCAN_PYTHON overrides.
+ */
+export function pythonForDate(uploadIso?: string): string {
+  const override = process.env.BUMPSCAN_PYTHON;
+  if (override) return override;
+  const t = uploadIso ? Date.parse(uploadIso) : NaN;
+  if (!Number.isFinite(t)) return '3.12';
+  const steps: [string, string][] = [
+    ['2020-04-01', '3.7'],
+    ['2021-04-01', '3.8'],
+    ['2022-04-01', '3.9'],
+    ['2023-04-01', '3.10'],
+    ['2024-04-01', '3.11'],
+    ['2025-04-01', '3.12'],
+  ];
+  for (const [limit, v] of steps) if (t < Date.parse(limit)) return v;
+  return '3.13';
+}
+
+/** Python version for a scan, derived from the OLDER release so both trees are comparable. */
+export async function pypiPythonFor(name: string, olderVersion: string): Promise<string> {
+  return pythonForDate(await pypiUploadTime(name, olderVersion));
+}
+
 export function uvCompileArgs(pythonVersion: string, uploadIso?: string): string[] {
   const args = ['pip', 'compile', '-', '--only-binary', ':all:', '--python-version', pythonVersion, '--no-header', '--no-annotate', '--quiet'];
   if (uploadIso) args.push('--exclude-newer', excludeNewerCutoff(uploadIso));
   return args;
+}
+
+/** Resolves both sides of a scan with the same Python version (from the older release). */
+export async function resolvePypiTrees(name: string, from: string, to: string): Promise<[Tree, Tree]> {
+  const py = await pypiPythonFor(name, from);
+  return Promise.all([resolvePypiTree(name, from, py), resolvePypiTree(name, to, py)]);
 }
 
 /**
@@ -64,14 +95,14 @@ export function uvCompileArgs(pythonVersion: string, uploadIso?: string): string
  * never builds an sdist (which would execute package code). If that fails, we fall back to
  * the root package only and say so in the report.
  */
-export async function resolvePypiTree(name: string, version: string): Promise<Tree> {
+export async function resolvePypiTree(name: string, version: string, pythonVersion?: string): Promise<Tree> {
   const notes: string[] = [];
   const pins: [string, string][] = [];
   const uploaded = await pypiUploadTime(name, version);
   if (!uploaded) notes.push(`Upload time of ${name}==${version} unknown; transitive deps resolved as of today.`);
   const r = await run(
     'uv',
-    uvCompileArgs(PY_VERSION, uploaded),
+    uvCompileArgs(pythonVersion ?? pythonForDate(uploaded), uploaded),
     { input: `${name}==${version}\n`, timeoutMs: 5 * 60_000 },
   );
   if (r.code === 0) {
