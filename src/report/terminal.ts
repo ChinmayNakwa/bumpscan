@@ -104,6 +104,7 @@ export function formatTerminal(report: Report): string {
     ...d.added.map((p) => [pc.green(`+ ${p.name}@${p.version}`), ...flags(p.name)].join(' ')),
     ...d.changed.map((p) => [pc.yellow(`~ ${p.name} ${p.from} -> ${p.to}`), ...flags(p.name)].join(' ')),
     ...d.removed.map((p) => pc.red(`- ${p.name}@${p.version}`)),
+    ...(d.companionTypes ? [companionLine(d.companionTypes)] : []),
   ];
   out.push('', rule, pc.bold('Dependency changes'), chips.length ? '  ' + chips.join('   ') : pc.dim('  none'));
 
@@ -158,4 +159,9 @@ export function formatTerminal(report: Report): string {
   }
   if (report.patch) out.push(`${pc.bold('Patch')}     ${report.patch.applies ? pc.green('applies') : pc.red('does not apply')}${report.patch.typecheck ? `, typecheck ${report.patch.typecheck}` : ''}`);
   return out.join('\n') + '\n';
+}
+
+function companionLine(c: NonNullable<Report['deps']['companionTypes']>): string {
+  const extra = c.deps.map((x) => `${x.name} ${x.from ? `${x.from} -> ` : ''}${x.to}`);
+  return pc.cyan(`+ types: ${c.name} ${c.from} -> ${c.to}${extra.length ? ` (also ${extra.join(', ')})` : ''}`);
 }

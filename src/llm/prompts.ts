@@ -12,8 +12,8 @@ The context is a sequence of sections, each introduced by a header comment, foll
 Every content line is prefixed with its 1-based line number and "| " ("N| "). The prefix is NOT part of the file. Path prefixes:
 - old/<name>/...       the OLD version of the target package. Only files that differ from new/ (or were removed) are included.
 - new/<name>/...       the NEW version of the target package (all files).
-- depold/<name>@<v>/   OLD version of a transitive dependency that the upgrade changes.
-- depnew/<name>@<v>/   NEW version of that transitive dependency.
+- depold/<name>@<v>/   OLD version of a transitive dependency that the upgrade changes. Blocks flagged "companion-types" (e.g. depold/@types/express@4.17.21/) are the companion type definitions for the target package that the repo upgrades alongside it.
+- depnew/<name>@<v>/   NEW version of that transitive dependency (companion-types blocks: the new type definitions).
 - dep/<name>@<v>/      a transitive package that is brand new in the upgrade.
 - changelog/<name>.md  release notes / changelog text.
 - meta/manifest-diff.json  the manifest differences (dependencies, scripts, engines, exports, install hooks...).
@@ -49,6 +49,7 @@ Rules:
 - cause: one or more citations that prove the change, pointing into new/, old/, depold/, depnew/, dep/ or changelog/ (never repo/). Prefer showing both old and new when both exist.
 - old_vs_new: one or two sentences contrasting the old and new behavior.
 - fix: a concrete change to the user's code (show the replacement line), not generic advice.
+- Type-level breaks matter. When companion type definitions are present (flag "companion-types", e.g. @types/express and its @types dependencies), a repo call site that no longer typechecks against the new type definitions (changed parameter, return or handler types, removed or renamed type exports, stricter generics) is a break even if the runtime behavior is the same. Cite the .d.ts line in depnew/ (and the old one in depold/ when useful) as the cause, use change_kind "type", and make fix a type-correct replacement.
 - Include repo manifest/config files (package.json, tsconfig, bundler or lint config, pyproject.toml, requirements*.txt) when they need edits, e.g. peer or engine requirements, module settings.
 - Do not report breaks in code that does not use the changed API. If nothing breaks, return an empty findings list and say so in summary.
 summary: two or three sentences on the overall upgrade risk for this repo.`;

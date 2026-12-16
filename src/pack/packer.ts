@@ -18,9 +18,9 @@ export interface PackInput {
   oldDir: string;
   newDir: string;
   /** transitive packages whose version changed */
-  changed: { name: string; oldVersion: string; newVersion: string; oldDir: string; newDir: string }[];
+  changed: { name: string; oldVersion: string; newVersion: string; oldDir: string; newDir: string; companion?: boolean }[];
   /** transitive packages that are brand new in the upgrade */
-  added: { name: string; version: string; dir: string }[];
+  added: { name: string; version: string; dir: string; companion?: boolean }[];
   repoDir: string;
   /** hard budget for the whole prefix, default 3_400_000 */
   maxTokens: number;
@@ -53,6 +53,7 @@ export function estimateTokens(text: string): number {
 // ---------------------------------------------------------------------------
 // constants
 
+export const COMPANION_FLAG = 'companion-types';
 const LIB_TRUNCATE_TOKENS = 60_000;
 const LIB_KEEP_TOKENS = 20_000;
 const MAX_RAW_BYTES = 1_500_000;
@@ -322,20 +323,22 @@ function makeFile(
   return f;
 }
 
-const SECTION_HEADERS: Record<SectionKind, (full: boolean) => string> = {
+/** appended to the dep sections when companion @types packages are included */
+const COMPANION_NOTE =
+  ' Packages flagged companion-types are companion type definitions (@types) for the upgraded package: type-level breaks matter.';
+
+const SECTION_HEADERS: Record<SectionKind, (full: boolean, companion?: boolean) => string> = {
   'lib-old': (full) =>
     full
       ? '<!-- SECTION lib-old: every file of the OLD version of the upgraded package (old/<name>/...). -->'
       : '<!-- SECTION lib-old: OLD version of the upgraded package (old/<name>/...). Only files that differ from new/ or were removed in new/ are included; files absent here are unchanged. -->',
   'lib-new': () => '<!-- SECTION lib-new: NEW version of the upgraded package (new/<name>/...), every relevant file. -->',
-  'dep-changed-old': (full) =>
-    full
-      ? '<!-- SECTION dep-changed-old: OLD versions of transitive dependencies whose version changed (depold/<name>@<version>/...). -->'
-      : '<!-- SECTION dep-changed-old: OLD versions of transitive dependencies whose version changed (depold/<name>@<version>/...). Only files that differ from depnew/ or were removed. -->',
-  'dep-changed-new': () =>
-    '<!-- SECTION dep-changed-new: NEW versions of changed transitive dependencies (depnew/<name>@<version>/...); only files that differ from the old version. -->',
-  'dep-new': () =>
-    '<!-- SECTION dep-new: transitive dependencies that are brand new in this upgrade (dep/<name>@<version>/...), in full. -->',
+  'dep-changed-old': (full, c) =>
+    `<!-- SECTION dep-changed-old: OLD versions of transitive dependencies whose version changed (depold/<name>@<version>/...).${full ? '' : ' Only files that differ from depnew/ or were removed.'}${c ? COMPANION_NOTE : ''} -->`,
+  'dep-changed-new': (_f, c) =>
+    `<!-- SECTION dep-changed-new: NEW versions of changed transitive dependencies (depnew/<name>@<version>/...); only files that differ from the old version.${c ? COMPANION_NOTE : ''} -->`,
+  'dep-new': (_f, c) =>
+    `<!-- SECTION dep-new: transitive dependencies that are brand new in this upgrade (dep/<name>@<version>/...), in full.${c ? COMPANION_NOTE : ''} -->`,
   changelog: () => '<!-- SECTION changelog: changelog entries for versions after the old version up to and including the new one. -->',
   meta: () => '<!-- SECTION meta: manifest diff (install hooks, bin, exports, engines, dependencies, native builds) and precomputed flags. -->',
   repo: () => "<!-- SECTION repo: the user's repository (repo/<path>). importsTarget files use the upgraded package. -->",
@@ -531,7 +534,7 @@ async function buildManifestDiff(input: PackInput): Promise<string> {
   if (eco === 'pypi' && o && n) main.requiresDistDiff = setDiff((o as any).requiresDist, (n as any).requiresDist);
   const addedDeps = [];
   for (const d of [...input.added].sort((a, b) => a.name.localeCompare(b.name))) {
-    addedDeps.push({ name: d.name, version: d.version, summary: await summarize(eco, d.dir) });
+    addedDeps.push({ name: d.name, version: d.version, ...(d.companion ? { companionTypes: true } : {}), summary: await summarize(eco, d.dir) });
   }
   const changedDeps = [];
   for (const d of [...input.changed].sort((a, b) => a.name.localeCompare(b.name))) {
@@ -539,6 +542,7 @@ async function buildManifestDiff(input: PackInput): Promise<string> {
       name: d.name,
       from: d.oldVersion,
       to: d.newVersion,
+      ...(d.companion ? { companionTypes: true } : {}),
       old: await summarize(eco, d.oldDir),
       new: await summarize(eco, d.newDir),
     });
@@ -601,15 +605,16 @@ async function diffSections(
   newPrio: (rel: string, entries: Set<string>) => number,
   fullOld: boolean,
   out: PackedFile[],
+  extraFlags?: string[],
 ) {
   const [oldFiles, newFiles, entries] = await Promise.all([readLibDir(oldDir), readLibDir(newDir), entryFiles(newDir)]);
   for (const [rel, text] of newFiles) {
     if (newSection === 'dep-changed-new' && !fullOld && oldFiles.get(rel) === text) continue;
-    out.push(makeFile(newSection, `${newPrefix}/${rel}`, text, newPrio(rel, entries), { lib: true }));
+    out.push(makeFile(newSection, `${newPrefix}/${rel}`, text, newPrio(rel, entries), { lib: true, extraFlags }));
   }
   for (const [rel, text] of oldFiles) {
     if (!fullOld && newFiles.get(rel) === text) continue;
-    out.push(makeFile(oldSection, `${oldPrefix}/${rel}`, text, oldPrio, { lib: true }));
+    out.push(makeFile(oldSection, `${oldPrefix}/${rel}`, text, oldPrio, { lib: true, extraFlags }));
   }
 }
 
@@ -628,13 +633,14 @@ export async function pack(input: PackInput): Promise<PackedContext> {
   for (const c of input.changed) {
     await diffSections(
       c.oldDir, c.newDir, `depold/${c.name}@${c.oldVersion}`, `depnew/${c.name}@${c.newVersion}`,
-      'dep-changed-old', 'dep-changed-new', 60, () => 60, fullOld, all,
+      'dep-changed-old', 'dep-changed-new', c.companion ? 72 : 60, () => (c.companion ? 72 : 60), fullOld, all,
+      c.companion ? [COMPANION_FLAG] : undefined,
     );
   }
   for (const a of input.added) {
     const files = await readLibDir(a.dir);
     for (const [rel, text] of files) {
-      all.push(makeFile('dep-new', `dep/${a.name}@${a.version}/${rel}`, text, 70, { lib: true }));
+      all.push(makeFile('dep-new', `dep/${a.name}@${a.version}/${rel}`, text, a.companion ? 72 : 70, { lib: true, extraFlags: a.companion ? [COMPANION_FLAG] : undefined }));
     }
   }
 
@@ -652,8 +658,9 @@ export async function pack(input: PackInput): Promise<PackedContext> {
   const excluded: ExcludedFile[] = [...repo.excluded];
 
   // budget
+  const hasCompanion = all.some((f) => f.flags.includes(COMPANION_FLAG));
   const headerTokens = (sections: Set<SectionKind>) =>
-    [...sections].reduce((n, s) => n + estimateTokens(SECTION_HEADERS[s](fullOld)) + 2, 0);
+    [...sections].reduce((n, s) => n + estimateTokens(SECTION_HEADERS[s](fullOld, hasCompanion)) + 2, 0);
   let kept = [...all];
   const present = () => new Set(kept.map((f) => f.section));
   let total = kept.reduce((n, f) => n + f.tokens, 0) + headerTokens(present());
@@ -675,7 +682,7 @@ export async function pack(input: PackInput): Promise<PackedContext> {
   for (const section of SECTION_ORDER) {
     const inSec = kept.filter((f) => f.section === section);
     if (!inSec.length) continue;
-    const header = SECTION_HEADERS[section](fullOld);
+    const header = SECTION_HEADERS[section](fullOld, hasCompanion);
     parts.push(header);
     tokensBySection[section] += estimateTokens(header) + 2;
     for (const f of inSec) {

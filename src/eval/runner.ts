@@ -6,6 +6,7 @@ import { concreteVersion, findVersionChange, goldFiles } from './manifest.js';
 import { goldHunks, scoreHunks } from './hunks.js';
 import { prf } from './metrics.js';
 import { installedVersion, remoteInstalledVersion } from './lockfile.js';
+import { typesPackageName } from '../resolve/companion.js';
 import { runPlanted } from './planted.js';
 import { renderMarkdown, type CaseResult, type Results } from './render.js';
 import type { EvalCase } from './cases.js';
@@ -26,6 +27,8 @@ export async function runEval(opts: {
   outDir: string;
   force?: boolean;
   planted?: boolean;
+  /** resolve, fetch and pack only: no model calls, no baselines */
+  dryRun?: boolean;
   scenariosDir?: string;
   log?: (m: string) => void;
 }): Promise<void> {
@@ -56,7 +59,7 @@ export async function runEval(opts: {
     log(`case ${c.id}`);
     let r: CaseResult;
     try {
-      r = await runCase(c, baselines, opts.outDir, log);
+      r = await runCase(c, baselines, opts.outDir, log, !!opts.dryRun);
     } catch (e) {
       r = {
         id: c.id, repo: c.repo, pr: c.pr, pkg: c.pkg, gold: [], goldAll: 0, tokens: 0, latencyMs: 0,
@@ -89,7 +92,7 @@ export async function ensureCheckout(repo: string, sha: string): Promise<string>
   return dir;
 }
 
-async function runCase(c: EvalCase, baselines: string[], outDir: string, log: (m: string) => void): Promise<CaseResult> {
+async function runCase(c: EvalCase, baselines: string[], outDir: string, log: (m: string) => void, dryRun = false): Promise<CaseResult> {
   const pr = await fetchPr(c.repo, c.pr);
   let from = c.from;
   let to = c.to;
@@ -117,12 +120,32 @@ async function runCase(c: EvalCase, baselines: string[], outDir: string, log: (m
       to = locked;
     }
   }
+  // companion @types: replay what the PR really did to @types/<pkg> in the head lockfile
+  let typesTo: string | undefined;
+  let companionTypes: boolean | undefined;
+  const typesName = c.eco === 'npm' ? typesPackageName(c.pkg) : null;
+  if (typesName && pr.headSha) {
+    const [atBase, atHead] = [
+      await installedVersion(repoDir, checkout, typesName),
+      await remoteInstalledVersion(pr.headRepo ?? c.repo, pr.headSha, c.subdir, typesName),
+    ];
+    if (atHead && atBase && atHead !== atBase) {
+      typesTo = atHead;
+      log(`  head lockfile: ${typesName} ${atBase} -> ${atHead}`);
+    } else if (atHead && atBase) {
+      companionTypes = false;
+      log(`  head lockfile: ${typesName} unchanged at ${atHead}; no companion`);
+    }
+  }
   log(`  ${c.pkg} ${from} -> ${to}, gold ${gold.length}/${pr.files.length}`);
 
   const t0 = Date.now();
   const { report } = await scan({
     spec: { eco: c.eco, name: c.pkg, from, to },
     repoDir,
+    typesTo,
+    companionTypes,
+    dryRun,
     calls: { breakage: true, behavior: true },
   });
   const latencyMs = Date.now() - t0;
@@ -143,7 +166,7 @@ async function runCase(c: EvalCase, baselines: string[], outDir: string, log: (m
   const systems: CaseResult['systems'] = {
     bumpscan: { predicted: verified, prf: prf(verified, gold), prfWeak: prf(weak, gold), cites, hunk: scoreHunks(cites, hunks), tokens: report.context.totalTokens, latencyMs },
   };
-  const bl = await runBaselinesFor(baselines, { caseId: c.id, eco: c.eco, pkg: c.pkg, from, to, repoDir }, gold, hunks, log);
+  const bl = dryRun ? {} : await runBaselinesFor(baselines, { caseId: c.id, eco: c.eco, pkg: c.pkg, from, to, repoDir }, gold, hunks, log);
   for (const [n, sr] of Object.entries(bl)) {
     await fs.writeFile(path.join(caseDir, `${n}.json`), JSON.stringify(sr, null, 2));
   }

@@ -15,6 +15,7 @@ import { diffTrees } from './resolve/diff.js';
 import { resolveNpmTree, resolveNpmVersion, npmFlags } from './resolve/npm.js';
 import { resolvePypiTrees, resolvePypiVersion, pypiFlags } from './resolve/pypi.js';
 import { resolveLocalTree } from './resolve/local.js';
+import { resolveCompanion, type CompanionTypes } from './resolve/companion.js';
 import { fetchPkg } from './fetch/fetcher.js';
 import { pack } from './pack/packer.js';
 import { callSavant } from './llm/savant.js';
@@ -38,6 +39,10 @@ export interface ScanOptions {
   dryRun?: boolean;
   /** which calls to make */
   calls?: { breakage?: boolean; behavior?: boolean; patch?: boolean };
+  /** npm only: explicit @types/<pkg> target version (--types-to) */
+  typesTo?: string;
+  /** npm only: set false to skip the companion @types upgrade */
+  companionTypes?: boolean;
   /** run tsc on the patched temp copy */
   typecheck?: boolean;
   log?: (msg: string) => void;
@@ -120,6 +125,31 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
   ];
   const flags = (await mapLimit(flagged, 6, (x) => flagFn(x.p, x.prev))).filter((f) => f.flags.length > 0);
 
+  // companion @types/<pkg> upgrade (npm only)
+  let companion: CompanionTypes | undefined;
+  let companionDiff: ReturnType<typeof diffTrees> | undefined;
+  let companionTrees: { o: ResolvedPkg; n: ResolvedPkg } | undefined;
+  if (spec.eco === 'npm' && opts.companionTypes !== false) {
+    try {
+      const r = await resolveCompanion({ repoDir: opts.repoDir, name, newVersion: to, typesTo: opts.typesTo });
+      if (r && 'note' in r) log(`note: ${r.note}`);
+      else if (r) {
+        companion = r.companion;
+        const [ot, nt] = await Promise.all([
+          resolveNpmTree(companion.name, companion.from),
+          resolveNpmTree(companion.name, companion.to),
+        ]);
+        companionDiff = diffTrees(ot, nt);
+        companionTrees = { o: ot.root, n: nt.root };
+        log(`companion types: ${companion.name} ${companion.from} -> ${companion.to} (+${companionDiff.added.length} ~${companionDiff.changed.length} deps)`);
+      }
+    } catch (e) {
+      log(`warning: companion types skipped: ${(e as Error).message.split('\n')[0]}`);
+      companion = undefined;
+      companionDiff = undefined;
+    }
+  }
+
   log('fetching packages');
   const [oldDir, newDir] = await Promise.all([fetchPkg(oldTree.root), fetchPkg(newTree.root)]);
   const tryFetch = async (p: ResolvedPkg): Promise<string | undefined> => {
@@ -137,15 +167,43 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
     n: await tryFetch(c.new),
   }));
 
+  // companion packages go into the dep sections, flagged; skip anything the main diff already covers
+  const compChanged: { name: string; oldVersion: string; newVersion: string; oldDir: string; newDir: string; companion: true }[] = [];
+  const compAdded: { name: string; version: string; dir: string; companion: true }[] = [];
+  const compExtra: { name: string; from: string; to: string }[] = [];
+  if (companion && companionDiff && companionTrees) {
+    const covered = new Set([...diff.changed.map((c) => `${c.name}@${c.new.version}`), ...diff.added.map((p) => `${p.name}@${p.version}`)]);
+    const pairs = [
+      { name: companion.name, o: companionTrees.o, n: companionTrees.n },
+      ...companionDiff.changed.map((c) => ({ name: c.name, o: c.old, n: c.new })),
+    ].filter((x) => !covered.has(`${x.name}@${x.n.version}`));
+    const fetched = await mapLimit(pairs, 4, async (x) => ({ x, od: await tryFetch(x.o), nd: await tryFetch(x.n) }));
+    for (const { x, od, nd } of fetched) {
+      if (!od || !nd) continue;
+      compChanged.push({ name: x.name, oldVersion: x.o.version, newVersion: x.n.version, oldDir: od, newDir: nd, companion: true });
+      if (x.name !== companion.name) compExtra.push({ name: x.name, from: x.o.version, to: x.n.version });
+    }
+    const addedFetched = await mapLimit(companionDiff.added.filter((p) => !covered.has(`${p.name}@${p.version}`)), 4, async (p) => ({ p, dir: await tryFetch(p) }));
+    for (const { p, dir } of addedFetched) {
+      if (!dir) continue;
+      compAdded.push({ name: p.name, version: p.version, dir, companion: true });
+      compExtra.push({ name: p.name, from: '', to: p.version });
+    }
+    if (!compChanged.some((c) => c.name === companion!.name)) companion = undefined;
+  }
+
   log('packing context');
   const ctx = await pack({
     target: { eco: spec.eco, name, from, to },
     oldDir,
     newDir,
-    changed: changedDirs
-      .filter((x) => x.o && x.n)
-      .map((x) => ({ name: x.c.name, oldVersion: x.c.old.version, newVersion: x.c.new.version, oldDir: x.o!, newDir: x.n! })),
-    added: addedDirs.filter((x) => x.dir).map((x) => ({ name: x.p.name, version: x.p.version, dir: x.dir! })),
+    changed: [
+      ...changedDirs
+        .filter((x) => x.o && x.n)
+        .map((x) => ({ name: x.c.name, oldVersion: x.c.old.version, newVersion: x.c.new.version, oldDir: x.o!, newDir: x.n! })),
+      ...compChanged,
+    ],
+    added: [...addedDirs.filter((x) => x.dir).map((x) => ({ name: x.p.name, version: x.p.version, dir: x.dir! })), ...compAdded],
     repoDir: opts.repoDir,
     maxTokens: opts.maxTokens ?? 3_400_000,
     fullOld: opts.fullOld,
@@ -164,6 +222,7 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
       removed: diff.removed.map((p) => ({ name: p.name, version: p.version })),
       changed: diff.changed.map((c) => ({ name: c.name, from: c.old.version, to: c.new.version })),
       flags,
+      ...(companion ? { companionTypes: { ...companion, deps: compExtra } } : {}),
     },
     context: {
       totalTokens: ctx.totalTokens,

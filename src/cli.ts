@@ -25,6 +25,8 @@ scan options:
   --max-tokens N      context budget (default 3400000)
   --effort low|high|max
   --full-old          include every old file, not only changed ones
+  --types-to <ver>    target version of the companion @types/<pkg> (default: newest with the new major)
+  --no-types          do not bring in the companion @types/<pkg> upgrade
   --dry-run           resolve, fetch and pack only; no API call
   --no-breakage       skip the "what breaks" call
   --no-behavior       skip the "new behavior" call
@@ -55,6 +57,8 @@ async function cmdScan(argv: string[]): Promise<number> {
       'max-tokens': { type: 'string' },
       effort: { type: 'string' },
       'full-old': { type: 'boolean', default: false },
+      'types-to': { type: 'string' },
+      'no-types': { type: 'boolean', default: false },
       'dry-run': { type: 'boolean', default: false },
       'no-breakage': { type: 'boolean', default: false },
       'no-behavior': { type: 'boolean', default: false },
@@ -87,6 +91,8 @@ async function cmdScan(argv: string[]): Promise<number> {
     maxTokens: values['max-tokens'] ? Number(values['max-tokens']) : undefined,
     effort: values.effort as 'low' | 'high' | 'max' | undefined,
     fullOld: values['full-old'],
+    typesTo: values['types-to'],
+    companionTypes: !values['no-types'],
     dryRun: values['dry-run'],
     calls: { breakage: !values['no-breakage'], behavior: !values['no-behavior'], patch: values.patch },
     typecheck: values.typecheck,
@@ -149,6 +155,7 @@ async function cmdEval(argv: string[]): Promise<number> {
       out: { type: 'string', default: './bumpscan-out/eval' },
       force: { type: 'boolean', default: false },
       'no-planted': { type: 'boolean', default: false },
+      'dry-run': { type: 'boolean', default: false },
     },
   });
   await runEval({
@@ -157,7 +164,8 @@ async function cmdEval(argv: string[]): Promise<number> {
     baselines: values.baselines?.split(',').filter(Boolean),
     outDir: values.out!,
     force: values.force,
-    planted: !values['no-planted'],
+    planted: !values['no-planted'] && !values['dry-run'],
+    dryRun: values['dry-run'],
     log,
   });
   return 0;

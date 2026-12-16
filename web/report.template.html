@@ -339,6 +339,11 @@ const REPORT = /*__BUMPSCAN_DATA__*/null;
     d.added.forEach(function (p) { chips.push(h('span', { class: 'chip add' }, [h('span', { class: 'op' }, '+'), p.name + '@' + p.version, flagsFor(p.name, p.version)])); });
     d.changed.forEach(function (p) { chips.push(h('span', { class: 'chip chg' }, [h('span', { class: 'op' }, '~'), p.name + ' ' + p.from + ' → ' + p.to, flagsFor(p.name, p.to)])); });
     d.removed.forEach(function (p) { chips.push(h('span', { class: 'chip rem' }, [h('span', { class: 'op' }, '−'), p.name + '@' + p.version])); });
+    if (d.companionTypes) {
+      var ct = d.companionTypes;
+      var extra = (ct.deps || []).map(function (x) { return x.name + ' ' + (x.from ? x.from + ' → ' : '') + x.to; });
+      chips.push(h('span', { class: 'chip chg', title: 'Companion type definitions packed alongside the upgrade' }, [h('span', { class: 'op' }, '+'), 'types: ' + ct.name + ' ' + ct.from + ' → ' + ct.to + (extra.length ? ' (also ' + extra.join(', ') + ')' : '')]));
+    }
     if (!chips.length) chips.push(h('span', { class: 'chip none' }, 'no transitive changes'));
     return h('div', { class: 'deps', 'aria-label': 'Dependency changes' }, [h('span', { class: 'lbl' }, 'Dependency changes')].concat(chips));
   }

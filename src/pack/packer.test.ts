@@ -227,3 +227,34 @@ describe('pack', () => {
     expect(estimateTokens('abcd')).toBe(2);
   });
 });
+
+describe('pack companion types', () => {
+  it('packs @types as flagged depold/depnew sections in a stable order', async () => {
+    const mk = (v: string) => put(tmp(), { 'package.json': JSON.stringify({ name: 'x', version: v }), 'index.js': `module.exports = ${JSON.stringify(v)}` });
+    const typesOld = put(tmp(), { 'package.json': '{"name":"@types/x","version":"1.0.0"}', 'index.d.ts': 'export function h(a: string): void;\n' });
+    const typesNew = put(tmp(), { 'package.json': '{"name":"@types/x","version":"2.0.0"}', 'index.d.ts': 'export function h(a: number): Promise<void>;\n' });
+    const repo = put(tmp(), { 'a.ts': "import { h } from 'x';\nh('s');\n" });
+    const ctx = await pack({
+      target: { eco: 'npm', name: 'x', from: '1.0.0', to: '2.0.0' },
+      oldDir: mk('1.0.0'), newDir: mk('2.0.0'),
+      changed: [{ name: '@types/x', oldVersion: '1.0.0', newVersion: '2.0.0', oldDir: typesOld, newDir: typesNew, companion: true }],
+      added: [], repoDir: repo, maxTokens: 1_000_000, flags: [],
+    });
+    const old = ctx.files.find((f) => f.path === 'depold/@types/x@1.0.0/index.d.ts')!;
+    const nw = ctx.files.find((f) => f.path === 'depnew/@types/x@2.0.0/index.d.ts')!;
+    expect(old.section).toBe('dep-changed-old');
+    expect(nw.section).toBe('dep-changed-new');
+    expect(nw.flags).toContain('companion-types');
+    expect(ctx.prefix).toContain('companion type definitions');
+    expect(ctx.prefix).toMatch(/<file path="depnew\/@types\/x@2\.0\.0\/index\.d\.ts"[^>]*flags="companion-types"/);
+    const idx = (s: string) => ctx.prefix.indexOf(`SECTION ${s}:`);
+    const order = SECTION_ORDER.filter((s) => idx(s) >= 0).map((s) => idx(s));
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    // without a companion the header carries no companion note
+    const plain = await pack({
+      target: { eco: 'npm', name: 'x', from: '1.0.0', to: '2.0.0' },
+      oldDir: mk('1.0.0'), newDir: mk('2.0.0'), changed: [], added: [], repoDir: repo, maxTokens: 1_000_000, flags: [],
+    });
+    expect(plain.prefix).not.toContain('companion');
+  });
+});

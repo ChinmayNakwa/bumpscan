@@ -194,6 +194,8 @@ export interface Report {
     removed: { name: string; version: string }[];
     changed: { name: string; from: string; to: string }[];
     flags: PkgFlags[];
+    /** companion @types upgrade packed alongside the target, e.g. @types/express 4.17.21 -> 5.0.0 */
+    companionTypes?: { name: string; from: string; to: string; deps: { name: string; from: string; to: string }[] };
   };
   context: {
     totalTokens: number;
