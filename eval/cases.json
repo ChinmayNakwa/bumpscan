@@ -1,0 +1,68 @@
+[
+  {
+    "id": "express-ndla",
+    "eco": "npm",
+    "repo": "NDLANO/editorial-frontend",
+    "pr": 2484,
+    "pkg": "express",
+    "note": "Express 4->5, small diff"
+  },
+  {
+    "id": "express-parse",
+    "eco": "npm",
+    "repo": "parse-community/parse-server",
+    "pr": 9530,
+    "pkg": "express",
+    "note": "Express 4->5, real server"
+  },
+  {
+    "id": "eslint-zustand",
+    "eco": "npm",
+    "repo": "pmndrs/zustand",
+    "pr": 2912,
+    "pkg": "eslint",
+    "note": "ESLint 8->9 flat config"
+  },
+  {
+    "id": "rr-spruce",
+    "eco": "npm",
+    "repo": "evergreen-ci/spruce",
+    "pr": 1276,
+    "pkg": "react-router-dom",
+    "note": "React Router v5->v6, 84 files"
+  },
+  {
+    "id": "mongoose-gcm",
+    "eco": "npm",
+    "repo": "graphql-compose/graphql-compose-mongoose",
+    "pr": 439,
+    "pkg": "mongoose",
+    "note": "Mongoose 7->8"
+  },
+  {
+    "id": "zod-ts-to-zod",
+    "eco": "npm",
+    "repo": "fabien0102/ts-to-zod",
+    "pr": 317,
+    "pkg": "zod",
+    "note": "Zod 3->4"
+  },
+  {
+    "id": "prisma-chingu",
+    "eco": "npm",
+    "repo": "chingu-x/chingu-dashboard-be",
+    "pr": 249,
+    "pkg": "prisma",
+    "note": "Prisma 5->6 (also @prisma/client)"
+  },
+  {
+    "id": "nodefetch-sponsorblock",
+    "eco": "npm",
+    "repo": "ajayyy/SponsorBlockServer",
+    "pr": 365,
+    "pkg": "node-fetch",
+    "note": "node-fetch 2->3 ESM; PR #365 only bumps 2.6.1->2.6.2 and adds shims ahead of v3 (REPLACE candidate)",
+    "from": "2.6.2",
+    "to": "3.0.0"
+  }
+]
