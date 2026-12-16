@@ -37,6 +37,28 @@ export async function resolvePypiVersion(name: string, spec: string): Promise<st
   throw new Error(`PyPI versions must be exact (got "${spec}")`);
 }
 
+/** Earliest file upload time of name==version, or undefined if unknown. */
+export async function pypiUploadTime(name: string, version: string): Promise<string | undefined> {
+  try {
+    const doc = await fetchJson(`${PYPI}/${encodeURIComponent(name)}/${encodeURIComponent(version)}/json`);
+    const ts = ((doc.urls ?? []) as any[]).map((f) => Date.parse(f.upload_time_iso_8601)).filter((t) => Number.isFinite(t));
+    return ts.length ? new Date(Math.min(...ts)).toISOString() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** RFC 3339 cutoff one day after the release, so each side resolves as of its own release. */
+export function excludeNewerCutoff(uploadIso: string): string {
+  return new Date(Date.parse(uploadIso) + 86_400_000).toISOString().replace(/\.\d+Z$/, 'Z');
+}
+
+export function uvCompileArgs(pythonVersion: string, uploadIso?: string): string[] {
+  const args = ['pip', 'compile', '-', '--only-binary', ':all:', '--python-version', pythonVersion, '--no-header', '--no-annotate', '--quiet'];
+  if (uploadIso) args.push('--exclude-newer', excludeNewerCutoff(uploadIso));
+  return args;
+}
+
 /**
  * Resolves the dependency tree with `uv pip compile --only-binary :all:` so the resolver
  * never builds an sdist (which would execute package code). If that fails, we fall back to
@@ -45,9 +67,11 @@ export async function resolvePypiVersion(name: string, spec: string): Promise<st
 export async function resolvePypiTree(name: string, version: string): Promise<Tree> {
   const notes: string[] = [];
   const pins: [string, string][] = [];
+  const uploaded = await pypiUploadTime(name, version);
+  if (!uploaded) notes.push(`Upload time of ${name}==${version} unknown; transitive deps resolved as of today.`);
   const r = await run(
     'uv',
-    ['pip', 'compile', '-', '--only-binary', ':all:', '--python-version', PY_VERSION, '--no-header', '--no-annotate', '--quiet'],
+    uvCompileArgs(PY_VERSION, uploaded),
     { input: `${name}==${version}\n`, timeoutMs: 5 * 60_000 },
   );
   if (r.code === 0) {
