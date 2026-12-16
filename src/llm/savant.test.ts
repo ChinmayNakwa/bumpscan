@@ -139,6 +139,24 @@ describe('callSavant', () => {
     expect(hits).toHaveLength(2);
   });
 
+  it('aborts a request that never gets headers, retries, then succeeds', async () => {
+    process.env.BUMPSCAN_IDLE_MS = '150';
+    handler = (_q, res, n) => {
+      if (n === 1) return; // accept, never answer
+      responsesOk(res);
+    };
+    const r = await callSavant<{ summary: string }>(call());
+    expect(r.data.summary).toBe('s');
+    expect(hits).toHaveLength(2);
+  });
+
+  it('gives up after 2 idle retries', async () => {
+    process.env.BUMPSCAN_IDLE_MS = '100';
+    handler = () => undefined;
+    await expect(callSavant(call())).rejects.toThrow(/no events/);
+    expect(hits).toHaveLength(3);
+  });
+
   it('retries when the stream ends with no output, and on response.failed', async () => {
     handler = (_q, res, n) => {
       if (n === 1) return sse(res, [{ type: 'response.created', response: {} }]);

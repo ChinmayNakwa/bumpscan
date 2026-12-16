@@ -23,6 +23,7 @@ export async function ghGet<T = any>(path: string): Promise<T> {
       'user-agent': 'bumpscan-eval',
       ...(token ? { authorization: `Bearer ${token}` } : {}),
     },
+    signal: AbortSignal.timeout(60_000),
   });
   if (!res.ok) throw new Error(`GitHub GET ${path} -> ${res.status} ${res.statusText}`);
   return (await res.json()) as T;

@@ -27,9 +27,9 @@ export async function fetchPkg(p: ResolvedPkg): Promise<string> {
   if (await exists(marker)) return dest;
   if (!p.url) throw new Error(`no download url for ${p.name}@${p.version}`);
 
-  const res = await fetch(p.url);
+  const res = await fetch(p.url, { signal: AbortSignal.timeout(5 * 60_000) });
   if (!res.ok) throw new Error(`GET ${p.url} -> ${res.status} ${res.statusText}`);
-  const buf = Buffer.from(await res.arrayBuffer());
+  const buf = Buffer.from(await res.arrayBuffer()); // body is covered by the same signal
   verifyIntegrity(p, buf);
 
   await fs.rm(dest, { recursive: true, force: true });

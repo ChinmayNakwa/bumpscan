@@ -102,6 +102,7 @@ async function resolveTrees(opts: ScanOptions, log: (m: string) => void): Promis
     spec.eco === 'npm'
       ? await Promise.all([resolveNpmTree(spec.name, from), resolveNpmTree(spec.name, to)])
       : await resolvePypiTrees(spec.name, from, to);
+  for (const n of [...oldTree.notes, ...newTree.notes]) log(`note: ${n}`);
   return { from, to, oldTree, newTree };
 }
 

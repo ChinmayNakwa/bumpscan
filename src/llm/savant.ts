@@ -32,7 +32,7 @@ export interface LlmResult<T> {
  * key env SUBQ_API_KEY, model default 'subq-savant-1.4' (env BUMPSCAN_MODEL).
  * Responses API, always streamed (stream:true); the JSON schema is appended to the task text (strict
  * json_schema only with BUMPSCAN_STRICT=1). On 404 falls back to streamed Chat Completions (BUMPSCAN_API=responses|chat).
- * Timeouts: BUMPSCAN_TIMEOUT_MS (30 min total), BUMPSCAN_IDLE_MS (10 min without events -> abort+retry).
+ * Timeouts: BUMPSCAN_TIMEOUT_MS (30 min total), BUMPSCAN_HEADERS_MS (2 min until the response starts) and BUMPSCAN_IDLE_MS (15 min without events once started) -> abort, up to 2 retries.
  * Invalid JSON gets one cheap repair call (no prefix, effort low).
  * Recording: key = sha256(model|effort|system|sha256(prefix)|task|schemaName); stored in
  * <BUMPSCAN_RECORDINGS or ./.bumpscan/recordings>/<key>.json. Mode env BUMPSCAN_LLM:
@@ -46,7 +46,12 @@ const DEFAULT_BASE_URL = 'https://api.subq.ai/v1';
 const DEFAULT_MODEL = 'subq-savant-1.4';
 const TIMEOUT_MS = 30 * 60 * 1000;
 const MAX_TRIES = 6;
-const IDLE_MS = 10 * 60 * 1000;
+// The model emits NO events while reasoning (measured: 16 s gap on a toy prompt; a 600 s gap on 3M-token
+// prompts), so the post-headers idle limit must exceed the longest reasoning. Hang detection before the
+// response starts uses the much shorter HEADERS_MS (the server answers with response.created in <1 s).
+const IDLE_MS = 15 * 60 * 1000;
+const HEADERS_MS = 2 * 60 * 1000;
+const MAX_IDLE_RETRIES = 2;
 const BIG_CALL_TOKENS = 1_000_000;
 
 const debug = (...a: unknown[]) => {
@@ -130,11 +135,13 @@ function retryable(e: unknown): boolean {
 async function withRetry<R>(fn: () => Promise<R>): Promise<R> {
   const base = Number(process.env.BUMPSCAN_BACKOFF_MS) || 2000;
   let last: unknown;
+  let idles = 0;
   for (let i = 0; i < MAX_TRIES; i++) {
     try {
       return await fn();
     } catch (e) {
       last = e;
+      if ((e as { idle?: boolean }).idle && ++idles > MAX_IDLE_RETRIES) throw e;
       if (!retryable(e) || i === MAX_TRIES - 1) throw e;
       const delay = base * 2 ** i * (0.75 + Math.random() * 0.5);
       debug('retry', i + 1, 'after', Math.round(delay), 'ms:', (e as Error).message);
@@ -172,20 +179,23 @@ async function guarded<R>(
 ): Promise<Out> {
   const totalMs = num(process.env.BUMPSCAN_TIMEOUT_MS, TIMEOUT_MS);
   const idleMs = num(process.env.BUMPSCAN_IDLE_MS, IDLE_MS);
+  const headersMs = Math.min(idleMs, num(process.env.BUMPSCAN_HEADERS_MS, HEADERS_MS));
+  let limitMs = headersMs;
   const ac = new AbortController();
   const t0 = Date.now();
   let lastEvent = t0;
   let firstTokenAt = 0;
+  let eventsSeen = false;
   let why: 'idle' | 'total' | undefined;
   const total = setTimeout(() => ((why = 'total'), ac.abort()), totalMs);
   const watch = setInterval(
     () => {
-      if (Date.now() - lastEvent >= idleMs) {
+      if (Date.now() - lastEvent >= limitMs) {
         why = 'idle';
         ac.abort();
       }
     },
-    Math.max(5, Math.min(1000, Math.floor(idleMs / 4))),
+    Math.max(5, Math.min(1000, Math.floor(headersMs / 4))),
   );
   const tty = process.stderr.isTTY && !process.env.BUMPSCAN_DEBUG;
   let lastPlain = t0;
@@ -193,7 +203,7 @@ async function guarded<R>(
   const prog = setInterval(() => {
     const now = Date.now();
     const sec = Math.round((now - t0) / 1000);
-    const phase = firstTokenAt ? 'writing' : 'reasoning';
+    const phase = firstTokenAt ? 'writing' : eventsSeen ? 'reasoning' : 'waiting';
     if (process.env.BUMPSCAN_DEBUG) {
       if (now - lastDbg >= 30_000) {
         lastDbg = now;
@@ -209,17 +219,28 @@ async function guarded<R>(
   for (const t of [total, watch, prog]) t.unref?.();
   const tick = (first?: boolean) => {
     lastEvent = Date.now();
+    eventsSeen = true;
+    limitMs = idleMs;
     if (first && !firstTokenAt) {
       firstTokenAt = lastEvent;
       debug(`${label}: first token after ${Math.round((lastEvent - t0) / 1000)}s`);
     }
   };
+  // Rejects when we abort, so a hang is broken even if the SDK/socket ignores the signal.
+  const aborted = new Promise<never>((_, rej) => ac.signal.addEventListener('abort', () => rej(new Error('aborted')), { once: true }));
+  aborted.catch(() => undefined);
   try {
-    const stream = await open(ac.signal);
-    tick();
-    return await consume(stream, tick);
+    const work = (async () => {
+      const stream = await open(ac.signal);
+      tick();
+      return consume(stream, tick);
+    })();
+    work.catch(() => undefined);
+    return await Promise.race([work, aborted]);
   } catch (e) {
-    if (why === 'idle') throw new Error(`Savant stream idle for ${Math.round(idleMs / 1000)}s (no events); aborted`);
+    if (why === 'idle') {
+      throw Object.assign(new Error(`Savant ${eventsSeen ? 'stream idle' : 'request unanswered'} for ${Math.round(limitMs / 1000)}s (no events); aborted`), { idle: true });
+    }
     if (why === 'total') throw Object.assign(new Error(`Savant call exceeded ${Math.round(totalMs / 1000)}s`), { noRetry: true });
     throw e;
   } finally {
@@ -427,7 +448,7 @@ function lenient<T>(raw: string, schema: Record<string, unknown>): T {
  * key env SUBQ_API_KEY, model default 'subq-savant-1.4' (env BUMPSCAN_MODEL).
  * Responses API, always streamed (stream:true); the JSON schema is appended to the task text (strict
  * json_schema only with BUMPSCAN_STRICT=1). On 404 falls back to streamed Chat Completions (BUMPSCAN_API=responses|chat).
- * Timeouts: BUMPSCAN_TIMEOUT_MS (30 min total), BUMPSCAN_IDLE_MS (10 min without events -> abort+retry).
+ * Timeouts: BUMPSCAN_TIMEOUT_MS (30 min total), BUMPSCAN_HEADERS_MS (2 min until the response starts) and BUMPSCAN_IDLE_MS (15 min without events once started) -> abort, up to 2 retries.
  * Invalid JSON gets one cheap repair call (no prefix, effort low).
  * Recording: key = sha256(model|effort|system|sha256(prefix)|task|schemaName); stored in
  * <BUMPSCAN_RECORDINGS or ./.bumpscan/recordings>/<key>.json. Mode env BUMPSCAN_LLM:

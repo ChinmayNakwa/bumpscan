@@ -13,12 +13,22 @@ import type { EvalCase } from './cases.js';
 import { renderHtml } from '../report/html.js';
 import { scan } from '../scan.js';
 import { cacheRoot, runOk, run } from '../util/run.js';
+import type { Report } from '../types.js';
+
+async function readJson<T>(f: string): Promise<T | undefined> {
+  try {
+    return JSON.parse(await fs.readFile(f, 'utf8')) as T;
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * Replays real migration PRs: GitHub API -> base sha + changed files -> versions from the manifest
  * diff (or case.from/to) -> clone (blob:none) + checkout base into cacheRoot()/repos -> scan() ->
  * predicted files vs filtered gold files -> P/R/F1, plus baselines -> results.json + results.md.
- * Resumable: cases already in results.json are skipped unless force.
+ * Resumable: cases already in results.json are skipped unless force; with resume, cases with a saved
+ * report.json are re-scored from disk without model calls. results.json/md are rewritten after every case.
  */
 export async function runEval(opts: {
   casesFile?: string;
@@ -26,6 +36,10 @@ export async function runEval(opts: {
   baselines?: string[];
   outDir: string;
   force?: boolean;
+  /** reuse DIR/<id>/report.json (and b*.json) instead of calling the model again */
+  resume?: boolean;
+  /** per-case wall-clock limit (default BUMPSCAN_CASE_TIMEOUT_MS or 45 min) */
+  caseTimeoutMs?: number;
   planted?: boolean;
   /** resolve, fetch and pack only: no model calls, no baselines */
   dryRun?: boolean;
@@ -52,20 +66,30 @@ export async function runEval(opts: {
   for (const c of cases) {
     if (opts.only?.length && !opts.only.includes(c.id)) continue;
     const prev = results.cases.find((r) => r.id === c.id);
-    if (prev && !prev.error && !opts.force) {
+    if (prev && !prev.error && !opts.force && !(opts.dryRun && prev.systems.bumpscan?.tokens === undefined)) {
       log(`skip ${c.id} (done)`);
       continue;
     }
     log(`case ${c.id}`);
     let r: CaseResult;
+    const limit = opts.caseTimeoutMs ?? (Number(process.env.BUMPSCAN_CASE_TIMEOUT_MS) || 45 * 60_000);
+    let timer: NodeJS.Timeout | undefined;
     try {
-      r = await runCase(c, baselines, opts.outDir, log, !!opts.dryRun);
+      const work = runCase(c, baselines, opts.outDir, log, !!opts.dryRun, !!opts.resume);
+      work.catch(() => undefined);
+      const timeout = new Promise<never>((_, rej) => {
+        timer = setTimeout(() => rej(new Error(`case exceeded the ${Math.round(limit / 1000)}s wall-clock limit`)), limit);
+      });
+      r = await Promise.race([work, timeout]);
     } catch (e) {
+      const lines = (e as Error).message.split('\n').filter((l, i) => i === 0 || l.trim());
       r = {
         id: c.id, repo: c.repo, pr: c.pr, pkg: c.pkg, gold: [], goldAll: 0, tokens: 0, latencyMs: 0,
-        behaviorHigh: 0, systems: {}, error: (e as Error).message.split('\n')[0],
+        behaviorHigh: 0, systems: {}, error: lines.slice(0, 20).join('\n'),
       };
-      log(`  error: ${r.error}`);
+      log(`  error: ${r.error!.replace(/\n/g, '\n    ')}`);
+    } finally {
+      clearTimeout(timer);
     }
     results.cases = [...results.cases.filter((x) => x.id !== c.id), r];
     const order = new Map(cases.map((x, i) => [x.id, i]));
@@ -87,12 +111,16 @@ export async function ensureCheckout(repo: string, sha: string): Promise<string>
     await runOk('git', ['clone', '--filter=blob:none', '--no-checkout', `https://github.com/${repo}`, dir], { timeoutMs: 15 * 60_000 });
   }
   const have = await run('git', ['cat-file', '-e', `${sha}^{commit}`], { cwd: dir });
-  if (have.code !== 0) await runOk('git', ['fetch', 'origin', sha], { cwd: dir, timeoutMs: 15 * 60_000 });
+  if (have.code !== 0) await runOk('git', ['fetch', '--depth', '1', 'origin', sha], { cwd: dir, timeoutMs: 15 * 60_000 });
+  // a killed earlier run can leave a stale lock that makes every later checkout fail
+  const lock = path.join(dir, '.git', 'index.lock');
+  const st = await fs.stat(lock).catch(() => undefined);
+  if (st && Date.now() - st.mtimeMs > 10 * 60_000) await fs.rm(lock, { force: true });
   await runOk('git', ['checkout', '-f', '--detach', sha], { cwd: dir, timeoutMs: 15 * 60_000 });
   return dir;
 }
 
-async function runCase(c: EvalCase, baselines: string[], outDir: string, log: (m: string) => void, dryRun = false): Promise<CaseResult> {
+async function runCase(c: EvalCase, baselines: string[], outDir: string, log: (m: string) => void, dryRun = false, resume = false): Promise<CaseResult> {
   const pr = await fetchPr(c.repo, c.pr);
   let from = c.from;
   let to = c.to;
@@ -140,21 +168,29 @@ async function runCase(c: EvalCase, baselines: string[], outDir: string, log: (m
   log(`  ${c.pkg} ${from} -> ${to}, gold ${gold.length}/${pr.files.length}`);
 
   const t0 = Date.now();
-  const { report } = await scan({
-    spec: { eco: c.eco, name: c.pkg, from, to },
-    repoDir,
-    typesTo,
-    companionTypes,
-    dryRun,
-    calls: { breakage: true, behavior: true },
-  });
-  const latencyMs = Date.now() - t0;
+  const caseDir = path.join(outDir, c.id);
+  let report: Report;
+  const saved = resume && !dryRun ? await readJson<Report>(path.join(caseDir, 'report.json')) : undefined;
+  if (saved) {
+    log(`  resume: reusing ${c.id}/report.json`);
+    report = saved;
+  } else {
+    ({ report } = await scan({
+      spec: { eco: c.eco, name: c.pkg, from, to },
+      repoDir,
+      typesTo,
+      companionTypes,
+      dryRun,
+      calls: { breakage: true, behavior: true },
+      log: (m) => log(`  ${m}`),
+    }));
+  }
+  const latencyMs = saved ? saved.calls.reduce((a, x) => a + (x.latencyMs ?? 0), 0) : Date.now() - t0;
   const sitePaths = (st: string[]) => [
     ...new Set(report.breaks.filter((b) => st.includes(b.status)).map((b) => b.finding.user_site.path.replace(/^repo\//, ''))),
   ];
   const verified = sitePaths(['verified']);
   const weak = sitePaths(['verified', 'weak']);
-  const caseDir = path.join(outDir, c.id);
   await fs.mkdir(caseDir, { recursive: true });
   await fs.writeFile(path.join(caseDir, 'report.json'), JSON.stringify(report, null, 2));
   await fs.writeFile(path.join(caseDir, 'report.html'), await renderHtml(report));
@@ -166,7 +202,17 @@ async function runCase(c: EvalCase, baselines: string[], outDir: string, log: (m
   const systems: CaseResult['systems'] = {
     bumpscan: { predicted: verified, prf: prf(verified, gold), prfWeak: prf(weak, gold), cites, hunk: scoreHunks(cites, hunks), tokens: report.context.totalTokens, latencyMs },
   };
-  const bl = dryRun ? {} : await runBaselinesFor(baselines, { caseId: c.id, eco: c.eco, pkg: c.pkg, from, to, repoDir }, gold, hunks, log);
+  let bl: CaseResult['systems'] = {};
+  if (!dryRun) {
+    const reuse: CaseResult['systems'] = {};
+    const todo: string[] = [];
+    for (const n of baselines) {
+      const sr = resume ? await readJson<CaseResult['systems'][string]>(path.join(caseDir, `${n}.json`)) : undefined;
+      if (sr && !sr.error) reuse[n] = sr;
+      else todo.push(n);
+    }
+    bl = { ...reuse, ...(todo.length ? await runBaselinesFor(todo, { caseId: c.id, eco: c.eco, pkg: c.pkg, from, to, repoDir }, gold, hunks, log) : {}) };
+  }
   for (const [n, sr] of Object.entries(bl)) {
     await fs.writeFile(path.join(caseDir, `${n}.json`), JSON.stringify(sr, null, 2));
   }

@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import semver from 'semver';
 import type { PkgFlags, ResolvedPkg, Tree } from '../types.js';
-import { fetchJson, runOk } from '../util/run.js';
+import { fetchJson, run } from '../util/run.js';
 
 const REGISTRY = process.env.BUMPSCAN_NPM_REGISTRY ?? 'https://registry.npmjs.org';
 
@@ -41,13 +41,23 @@ export async function resolveNpmTree(name: string, version: string): Promise<Tre
       path.join(dir, 'package.json'),
       JSON.stringify({ name: 'bumpscan-probe', version: '0.0.0', private: true, dependencies: { [name]: version } }),
     );
-    await runOk(
-      'npm',
-      ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund', '--loglevel=error'],
-      { cwd: dir, timeoutMs: 5 * 60_000 },
-    );
+    const args = ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund', '--loglevel=error'];
+    const notes: string[] = [];
+    const first = await run('npm', args, { cwd: dir, timeoutMs: 5 * 60_000 });
+    if (first.code !== 0) {
+      const retry = await run('npm', [...args, '--legacy-peer-deps'], { cwd: dir, timeoutMs: 5 * 60_000 });
+      if (retry.code !== 0) {
+        const head = (t: string) => t.split('\n').slice(0, 20).join('\n');
+        throw new Error(
+          `npm install ${name}@${version} failed (${first.code}); retry with --legacy-peer-deps failed (${retry.code}):\n${head(first.stderr || first.stdout)}\n--- retry:\n${head(retry.stderr || retry.stdout)}`,
+        );
+      }
+      notes.push(`resolved ${name}@${version} with --legacy-peer-deps (peer-dependency conflict in the default resolution)`);
+    }
     const lock = JSON.parse(await fs.readFile(path.join(dir, 'package-lock.json'), 'utf8'));
-    return treeFromLock(lock, name);
+    const tree = treeFromLock(lock, name);
+    tree.notes.push(...notes);
+    return tree;
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }

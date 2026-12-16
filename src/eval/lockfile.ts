@@ -96,7 +96,7 @@ export async function remoteInstalledVersion(repo: string, sha: string, subdir: 
   for (const d of dirs) {
     for (const f of LOCKFILES) {
       try {
-        const res = await fetch(`https://raw.githubusercontent.com/${repo}/${sha}/${d ? d + '/' : ''}${f}`);
+        const res = await fetch(`https://raw.githubusercontent.com/${repo}/${sha}/${d ? d + '/' : ''}${f}`, { signal: AbortSignal.timeout(60_000) });
         if (!res.ok) continue;
         const v = lockVersion(f, await res.text(), pkg);
         if (v) return v;
