@@ -1,5 +1,72 @@
-import type { Report } from '../types.js';
-/** CONTRACT (owner: report/UI agent): SARIF 2.1.0 log; repo/ citations become locations (strip "repo/"). */
+import type { Citation, Report, Severity } from '../types.js';
+
+const LEVEL: Record<Severity, 'error' | 'warning' | 'note'> = { high: 'error', medium: 'warning', low: 'note' };
+
+function location(c: Citation) {
+  return {
+    physicalLocation: {
+      artifactLocation: { uri: c.path.replace(/^repo\//, '') },
+      region: { startLine: c.start, endLine: Math.max(c.start, c.end) },
+    },
+  };
+}
+
+/** SARIF 2.1.0 log; repo/ citations become locations (strip "repo/"). */
 export function toSarif(report: Report): object {
-  throw new Error('TODO');
+  const rules = new Map<string, { id: string; name: string; shortDescription: { text: string } }>();
+  const rule = (id: string, text: string) => {
+    if (!rules.has(id)) rules.set(id, { id, name: id, shortDescription: { text } });
+    return id;
+  };
+  const results: object[] = [];
+  const t = report.target;
+  const label = `${t.name} ${t.from} -> ${t.to}`;
+
+  for (const c of report.breaks) {
+    if (c.status === 'dropped') continue;
+    const f = c.finding;
+    const ruleId = rule(`bumpscan/break/${f.change_kind}`, `Breaking change (${f.change_kind}) introduced by the upgrade`);
+    results.push({
+      ruleId,
+      level: LEVEL[f.severity],
+      message: { text: `${f.title}. ${f.old_vs_new} Fix: ${f.fix}` },
+      locations: [location(f.user_site)],
+      relatedLocations: f.cause.map((x, i) => ({ id: i, ...location(x), message: { text: 'cause' } })),
+      properties: { status: c.status, confidence: f.confidence, upgrade: label, id: c.id },
+    });
+  }
+  for (const c of report.behaviors) {
+    if (c.status === 'dropped') continue;
+    const f = c.finding;
+    const ruleId = rule(`bumpscan/behavior/${f.capability}`, `New ${f.capability} behavior introduced by the upgrade`);
+    const sites = f.reachable_from.filter((x) => x.path.startsWith('repo/'));
+    const text = `${f.title} [${f.package}]. ${f.summary}${f.in_changelog ? '' : ' Not mentioned in the changelog.'}`;
+    results.push({
+      ruleId,
+      level: LEVEL[f.severity],
+      message: { text },
+      locations: sites.length
+        ? sites.map(location)
+        : [
+            {
+              logicalLocations: [
+                { name: f.package, fullyQualifiedName: f.evidence[0] ? `${f.evidence[0].path}:${f.evidence[0].start}` : f.package, kind: 'module' },
+              ],
+            },
+          ],
+      relatedLocations: f.evidence.map((x, i) => ({ id: i, ...location(x), message: { text: 'evidence' } })),
+      properties: { status: c.status, confidence: f.confidence, upgrade: label, id: c.id, inChangelog: f.in_changelog },
+    });
+  }
+
+  return {
+    $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
+    version: '2.1.0',
+    runs: [
+      {
+        tool: { driver: { name: 'bumpscan', version: report.tool.version, informationUri: 'https://github.com/bumpscan/bumpscan', rules: [...rules.values()] } },
+        results,
+      },
+    ],
+  };
 }

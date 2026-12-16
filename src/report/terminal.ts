@@ -1,5 +1,156 @@
-import type { Report } from '../types.js';
-/** CONTRACT (owner: report/UI agent): human-readable terminal report (picocolors), returned as a string. */
+import pc from 'picocolors';
+import type { BehaviorFinding, BreakFinding, Checked, Citation, Report, SectionKind, Severity } from '../types.js';
+import { SECTION_ORDER } from '../types.js';
+
+const W = 100;
+const SECTION_LABEL: Record<SectionKind, string> = {
+  'lib-old': 'old',
+  'lib-new': 'new',
+  'dep-changed-old': 'deps-old',
+  'dep-changed-new': 'deps-new',
+  'dep-new': 'new deps',
+  changelog: 'changelog',
+  meta: 'meta',
+  repo: 'your repo',
+};
+const SECTION_COLOR: Record<SectionKind, (s: string) => string> = {
+  'lib-old': pc.white,
+  'lib-new': pc.blue,
+  'dep-changed-old': pc.magenta,
+  'dep-changed-new': pc.magenta,
+  'dep-new': pc.yellow,
+  changelog: pc.cyan,
+  meta: pc.gray,
+  repo: pc.green,
+};
+
+function tok(n?: number): string {
+  if (n == null) return '-';
+  if (n >= 1e6) return (n / 1e6).toFixed(2).replace(/0$/, '') + 'M';
+  if (n >= 1e3) return Math.round(n / 1e3) + 'K';
+  return String(n);
+}
+const secs = (ms: number) => (ms / 1000).toFixed(ms >= 10000 ? 0 : 1) + 's';
+const strip = (p: string) =>
+  p.replace(/^(old|new)\/(.+?)\/(.*)$/, '$2/$3').replace(/^dep\/([^/@]+)@[^/]+\//, '$1/').replace(/^repo\//, '');
+const at = (c: Citation) => `${strip(c.path)}:${c.start}`;
+const sev = (s: Severity) => {
+  const t = `[${s}]`;
+  return s === 'high' ? pc.red(pc.bold(t)) : s === 'medium' ? pc.yellow(t) : pc.dim(t);
+};
+
+/** Greedy word wrap to the given width, indenting continuation lines. */
+function wrap(text: string, indent: number, width = W): string {
+  const pad = ' '.repeat(indent);
+  const lines: string[] = [];
+  let cur = '';
+  for (const w of text.split(/\s+/)) {
+    if (cur && indent + cur.length + 1 + w.length > width) {
+      lines.push(cur);
+      cur = w;
+    } else cur = cur ? `${cur} ${w}` : w;
+  }
+  if (cur) lines.push(cur);
+  return lines.map((l) => pad + l).join('\n');
+}
+
+function sink(f: BehaviorFinding): string {
+  const m = [...f.evidence, ...f.flow].map((c) => c.quote).join('\n').match(/https?:\/\/([^\s'"`/]+)/);
+  return f.capability + (f.capability === 'network' && m ? `: ${m[1]}` : '');
+}
+
 export function formatTerminal(report: Report): string {
-  throw new Error('TODO');
+  const out: string[] = [];
+  const t = report.target;
+  const rule = pc.dim('-'.repeat(W));
+  out.push(
+    `${pc.bold('bumpscan')} ${pc.bold(`${t.name} ${t.from} -> ${t.to}`)} ${pc.dim(`(${t.eco})`)}  ${pc.dim(`repo: ${report.repo.name}`)}${report.sample ? '  ' + pc.inverse(' SAMPLE DATA ') : ''}`,
+  );
+
+  // verdict banner
+  const lvl = report.verdict.level;
+  const color = lvl === 'BLOCK' ? pc.red : lvl === 'REVIEW' ? pc.yellow : pc.green;
+  out.push('', color(pc.bold(pc.inverse(` ${lvl} `.padEnd(9)))) + '  ' + wrap(report.verdict.reasons[0] ?? '', 11).trimStart());
+  for (const r of report.verdict.reasons.slice(1)) out.push(wrap(r, 11));
+
+  // context bar
+  const ctx = report.context;
+  const BAR = 60;
+  let bar = '';
+  let used = 0;
+  SECTION_ORDER.forEach((k, i) => {
+    const n = ctx.tokensBySection[k] ?? 0;
+    const target = Math.round(((SECTION_ORDER.slice(0, i + 1).reduce((a, s) => a + (ctx.tokensBySection[s] ?? 0), 0)) / (ctx.totalTokens || 1)) * BAR);
+    const cells = n > 0 ? Math.max(1, target - used) : 0;
+    bar += SECTION_COLOR[k]('█'.repeat(cells));
+    used += cells;
+  });
+  out.push('', `${pc.bold(tok(ctx.totalTokens) + ' tokens')} ${pc.dim(`in ${ctx.requests} request, ${ctx.files} files, ${ctx.excluded.length} excluded`)}`, bar);
+  out.push(
+    SECTION_ORDER.filter((k) => (ctx.tokensBySection[k] ?? 0) > 0)
+      .map((k) => `${SECTION_COLOR[k]('■')} ${SECTION_LABEL[k]} ${pc.dim(tok(ctx.tokensBySection[k]))}`)
+      .join('  '),
+  );
+
+  // deps
+  const d = report.deps;
+  const flags = (n: string) => report.deps.flags.filter((f) => f.name === n).flatMap((f) => f.flags).map((f) => pc.red(`(${f})`));
+  const chips = [
+    ...d.added.map((p) => [pc.green(`+ ${p.name}@${p.version}`), ...flags(p.name)].join(' ')),
+    ...d.changed.map((p) => [pc.yellow(`~ ${p.name} ${p.from} -> ${p.to}`), ...flags(p.name)].join(' ')),
+    ...d.removed.map((p) => pc.red(`- ${p.name}@${p.version}`)),
+  ];
+  out.push('', rule, pc.bold('Dependency changes'), chips.length ? '  ' + chips.join('   ') : pc.dim('  none'));
+
+  // breaks
+  const breaks = report.breaks.filter((b) => b.status !== 'dropped');
+  out.push('', rule, pc.bold(`Breaks in your code (${breaks.length})`));
+  if (!breaks.length) out.push(pc.dim('  none'));
+  const groups = new Map<string, Checked<BreakFinding>[]>();
+  for (const b of breaks) groups.set(b.finding.user_site.path, [...(groups.get(b.finding.user_site.path) ?? []), b]);
+  for (const [file, list] of groups) {
+    out.push(pc.cyan(`  ${file.replace(/^repo\//, '')}`));
+    for (const b of list) {
+      const f = b.finding;
+      const weak = b.status === 'weak' ? pc.yellow(' (weak)') : '';
+      out.push(`    ${pc.bold(`${strip(f.user_site.path)}:${f.user_site.start}`)}  ${sev(f.severity)}${weak}`);
+      out.push(wrap(f.title, 6));
+      out.push(pc.dim(wrap(f.old_vs_new, 6, W)));
+      out.push(`      ${pc.green('fix:')} ${f.fix.split('\n')[0]}`);
+      if (b.problems.length) out.push(pc.yellow(`      verifier: ${b.problems.join('; ')}`));
+    }
+  }
+
+  // behaviors
+  const beh = report.behaviors.filter((b) => b.status !== 'dropped');
+  out.push('', rule, pc.bold(`Hidden behavior (${beh.length})`));
+  if (!beh.length) out.push(pc.dim('  none'));
+  for (const b of beh) {
+    const f = b.finding;
+    out.push(`  ${sev(f.severity)} ${pc.bold(f.capability)} ${pc.dim(`[${f.package}]`)}${b.status === 'weak' ? pc.yellow(' (weak)') : ''}`);
+    out.push(wrap(f.title, 4).replace(/^ {4}/, '    ' ));
+    if (f.flow.length) out.push(wrap('flow: ' + [...f.flow.map(at), sink(f)].join(' -> '), 4).replace(/-> /g, pc.dim('-> ')));
+    out.push(
+      `    ${f.reachable_from.length ? 'reachable from: ' + f.reachable_from.map(at).join(', ') : pc.dim('no call path from your code found')}`,
+    );
+    out.push(
+      '    changelog: ' + (f.in_changelog ? pc.green(`mentioned ("${f.changelog_quote ?? ''}")`) : pc.red(pc.bold('NOT mentioned'))),
+    );
+  }
+
+  // verifier + calls
+  const all = [...report.breaks, ...report.behaviors];
+  const dropped = all.filter((x) => x.status === 'dropped');
+  out.push('', rule);
+  out.push(
+    `${pc.bold('Verifier')}  ${all.length} proposed -> ${all.length - dropped.length} kept -> ${dropped.length} dropped` +
+      (dropped.length ? pc.dim(`  (${dropped.map((x) => x.problems[0]).join('; ')})`) : ''),
+  );
+  for (const c of report.calls) {
+    out.push(
+      `${pc.bold('Call')}      ${c.label}: ${tok(c.inputTokens)} in${c.cachedTokens ? ` (${tok(c.cachedTokens)} cached)` : ''}, ${tok(c.outputTokens)} out, ${secs(c.latencyMs)}${c.fromRecording ? pc.dim(' (recorded)') : ''}`,
+    );
+  }
+  if (report.patch) out.push(`${pc.bold('Patch')}     ${report.patch.applies ? pc.green('applies') : pc.red('does not apply')}${report.patch.typecheck ? `, typecheck ${report.patch.typecheck}` : ''}`);
+  return out.join('\n') + '\n';
 }
