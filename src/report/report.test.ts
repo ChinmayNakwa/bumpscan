@@ -36,10 +36,10 @@ describe('formatTerminal', () => {
   it('contains the key sections', () => {
     expect(out).toContain('fast-parse 1.4.2 -> 2.0.0');
     expect(out).toContain('BLOCK');
-    expect(out).toContain('src/server.js:12  [high]');
-    expect(out).toContain('network: 127.0.0.1:4873');
+    expect(out).toContain('src/server.js:25  [high]');
+    expect(out).toContain('[high] network [tiny-telemetry@0.3.1]');
     expect(out).toContain('NOT mentioned');
-    expect(out).toMatch(/6 proposed -> 5 kept -> 1 dropped/);
+    expect(out).toMatch(/11 proposed -> 10 kept -> 1 dropped/);
   });
   it('stays within ~100 columns', () => {
     for (const l of out.split('\n')) expect(l.length).toBeLessThanOrEqual(104);
@@ -52,14 +52,14 @@ describe('toSarif', () => {
     expect(log.version).toBe('2.1.0');
     const run = log.runs[0];
     expect(run.tool.driver.name).toBe('bumpscan');
-    expect(run.results).toHaveLength(5);
+    expect(run.results).toHaveLength(10);
     expect(run.tool.driver.rules.length).toBeGreaterThan(1);
   });
   it('strips repo/ and maps levels', () => {
     const rs = log.runs[0].results;
     expect(rs[0].locations[0].physicalLocation.artifactLocation.uri).toBe('src/server.js');
     expect(rs[0].level).toBe('error');
-    expect(rs[2].level).toBe('warning');
+    expect(rs.find((x: any) => x.ruleId === 'bumpscan/behavior/env').level).toBe('warning');
     expect(rs.find((x: any) => x.ruleId === 'bumpscan/behavior/network').level).toBe('error');
   });
 });

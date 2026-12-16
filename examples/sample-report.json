@@ -341,6 +341,35 @@
         "old_vs_new": "parseKeys shares the parse() code path in v2, which rejects the loose key.",
         "fix": "const picked = parseKeys(text, keys, { mode: 'lenient' });"
       }
+    },
+    {
+      "id": "B9",
+      "status": "dropped",
+      "problems": [
+        "quote not found near repo/src/store.js:12-12"
+      ],
+      "finding": {
+        "title": "store.deepMerge() semantics changed",
+        "severity": "medium",
+        "confidence": 0.4,
+        "change_kind": "behavior",
+        "user_site": {
+          "path": "repo/src/store.js",
+          "start": 12,
+          "end": 12,
+          "quote": "store.deepMerge(a, b);"
+        },
+        "cause": [
+          {
+            "path": "new/fast-parse/src/index.js",
+            "start": 221,
+            "end": 221,
+            "quote": "module.exports = { parse, parseKeys, ParseError, VERSION };"
+          }
+        ],
+        "old_vs_new": "fast-parse 2.0.0 changed merge semantics.",
+        "fix": "Review store.js."
+      }
     }
   ],
   "behaviors": [

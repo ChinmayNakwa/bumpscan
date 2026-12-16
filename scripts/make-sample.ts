@@ -83,6 +83,9 @@ const breaks: BreakFinding[] = [
   brk('loose option throws TypeError in parseKeys()', 'high', 'renamed', cite(CLI, 'parseKeys(text, keys, { loose: true })'),
     [looseThrows, chgLoose], 'parseKeys shares the parse() code path in v2, which rejects the loose key.',
     "const picked = parseKeys(text, keys, { mode: 'lenient' });"),
+  // a hallucinated finding: the quote is not in the file, so the verifier must drop it (shown in the report as dropped)
+  brk('store.deepMerge() semantics changed', 'medium', 'behavior', { path: 'repo/src/store.js', start: 12, end: 12, quote: 'store.deepMerge(a, b);' },
+    [noParseSync], 'fast-parse 2.0.0 changed merge semantics.', 'Review store.js.', 0.4),
 ];
 
 const behaviors: BehaviorFinding[] = [
@@ -118,12 +121,14 @@ const behaviors: BehaviorFinding[] = [
 
 const checkedBreaks = verifyBreaks(breaks, ctx);
 const checkedBehaviors = verifyBehaviors(behaviors, ctx);
-for (const b of checkedBreaks) assert.equal(b.status, 'verified', `${b.id} ${b.finding.title}: ${b.problems.join('; ')}`);
+const hallucinated = checkedBreaks.at(-1)!;
+assert.equal(hallucinated.status, 'dropped');
+for (const b of checkedBreaks.slice(0, -1)) assert.equal(b.status, 'verified', `${b.id} ${b.finding.title}: ${b.problems.join('; ')}`);
 for (const h of checkedBehaviors) assert.equal(h.status, 'verified', `${h.id} ${h.finding.title}: ${h.problems.join('; ')}`);
-for (const c of [...checkedBreaks.flatMap((b) => [b.finding.user_site, ...b.finding.cause]), ...checkedBehaviors.flatMap((h) => [...h.finding.evidence, ...h.finding.flow, ...h.finding.reachable_from])]) {
+for (const c of [...checkedBreaks.slice(0, -1).flatMap((b) => [b.finding.user_site, ...b.finding.cause]), ...checkedBehaviors.flatMap((h) => [...h.finding.evidence, ...h.finding.flow, ...h.finding.reachable_from])]) {
   assert.ok(ctx.files.find((f) => f.path === c.path), c.path);
 }
-for (const x of [...checkedBreaks, ...checkedBehaviors]) assert.deepEqual(x.problems, [], `${x.id} has verifier notes`);
+for (const x of [...checkedBreaks.slice(0, -1), ...checkedBehaviors]) assert.deepEqual(x.problems, [], `${x.id} has verifier notes`);
 
 /** Real unified diff against the fixture app, checked with `git apply --check`. */
 async function makeDiff(): Promise<string> {
