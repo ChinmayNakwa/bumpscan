@@ -29,6 +29,7 @@ Usage:
 add options:
   --repo DIR          where to install (default .); only packed into the context with --pack-repo
   --pack-repo         also pack that repo into the context (default off)
+  --eco local --new DIR [--old DIR]   review a local package folder (name/version from its package.json); no --old = first release
   --eco npm|pypi, --out, --max-tokens, --effort, --dry-run, --html/--no-html, --sarif, --fail-on as for scan
   --install           after the review, install the exact reviewed version if the verdict allows (GO)
   --allow-review      with --install, also install on REVIEW (never on BLOCK)
@@ -173,6 +174,8 @@ async function cmdAdd(argv: string[]): Promise<number> {
       repo: { type: 'string', default: '.' },
       'pack-repo': { type: 'boolean', default: false },
       eco: { type: 'string', default: 'npm' },
+      old: { type: 'string' },
+      new: { type: 'string' },
       out: { type: 'string', default: './bumpscan-out' },
       'max-tokens': { type: 'string' },
       effort: { type: 'string' },
@@ -190,13 +193,18 @@ async function cmdAdd(argv: string[]): Promise<number> {
     console.log(HELP);
     return 0;
   }
-  if (!positionals[0]) throw new Error('missing <pkg>, e.g. express or pypi:requests@2.32.3');
-  if (!['npm', 'pypi'].includes(values.eco!)) throw new Error(`bad --eco ${values.eco}`);
+  const local = values.eco === 'local';
+  if (!local && !positionals[0]) throw new Error('missing <pkg>, e.g. express or pypi:requests@2.32.3');
+  if (!['npm', 'pypi', 'local'].includes(values.eco!)) throw new Error(`bad --eco ${values.eco}`);
+  if (local && !values.new) throw new Error('--eco local needs --new DIR (and optionally --old DIR for the previous release)');
+  if (local && values.install) throw new Error('--install is not available for --eco local');
   if (values.effort && !['low', 'high', 'max'].includes(values.effort)) throw new Error(`bad --effort ${values.effort}`);
   if (values['fail-on'] && !['block', 'review'].includes(values['fail-on'])) throw new Error(`bad --fail-on ${values['fail-on']}`);
-  const spec = parseAddSpec(positionals[0], values.eco as Ecosystem);
+  const spec = local ? { eco: 'local' as const, name: '', version: '' } : parseAddSpec(positionals[0], values.eco as Ecosystem);
   const { report } = await scanAdd({
     spec,
+    localNew: local ? path.resolve(values.new!) : undefined,
+    localOld: local && values.old ? path.resolve(values.old) : undefined,
     repoDir: values['pack-repo'] ? values.repo! : undefined,
     maxTokens: values['max-tokens'] ? Number(values['max-tokens']) : undefined,
     effort: values.effort as 'low' | 'high' | 'max' | undefined,
@@ -205,6 +213,7 @@ async function cmdAdd(argv: string[]): Promise<number> {
   });
   await writeOutputs(report, { out: values.out!, html: values.html && !values['no-html'], sarif: values.sarif });
 
+  if (local) return exitFor(report, values['fail-on']);
   const { eco, name, to } = report.target;
   const ic = await installCommand(eco, name, to, path.resolve(values.repo!));
   const level = report.verdict.level;

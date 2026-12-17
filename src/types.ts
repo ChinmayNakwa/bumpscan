@@ -77,6 +77,13 @@ export interface PackedFile {
   /** repo files only: does it import the upgraded package? */
   importsTarget?: boolean;
   priority: number;
+  /**
+   * Set when `text` is a head + tail excerpt of a longer file: the ORIGINAL 1-based line number of
+   * every line of `text` (0 for the "[bumpscan: truncated N tokens]" marker line, which is rendered
+   * without a number). `lines` is then the line count of the original file. Citations use these
+   * original numbers, so the verifier maps them back through this table.
+   */
+  lineNumbers?: number[];
 }
 
 export interface ExcludedFile {

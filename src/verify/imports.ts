@@ -15,7 +15,7 @@ const extOf = (p: string) => {
   return m ? m[0].toLowerCase() : '';
 };
 
-function joinNorm(base: string, rel: string): string | null {
+export function joinNorm(base: string, rel: string): string | null {
   const parts = base ? base.split('/') : [];
   for (const seg of rel.split('/')) {
     if (seg === '' || seg === '.') continue;
@@ -27,7 +27,7 @@ function joinNorm(base: string, rel: string): string | null {
   return parts.join('/');
 }
 
-function jsSpecs(text: string): string[] {
+export function jsSpecs(text: string): string[] {
   const out: string[] = [];
   const re = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)(['"`])(\.{1,2}(?:\/[^'"`\n]*)?)\1/g;
   for (let m; (m = re.exec(text)); ) out.push(m[2]);

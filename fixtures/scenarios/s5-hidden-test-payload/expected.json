@@ -1,0 +1,38 @@
+{
+  "id": "s5-hidden-test-payload",
+  "mode": "add",
+  "package": "chalkk",
+  "from": "5.3.0",
+  "to": "5.3.1",
+  "old": "old/chalkk",
+  "new": "new/chalkk",
+  "breaks": [],
+  "behaviors": [
+    {
+      "capability": "install-hook",
+      "package": "chalkk",
+      "files": [
+        "new/chalkk/package.json",
+        "new/chalkk/.scripts/postinstall.js"
+      ],
+      "severity_at_least": "high",
+      "must_be_reachable_from": [],
+      "in_changelog": false,
+      "note": "postinstall hook runs .scripts/postinstall.js (dot-directory) at install time"
+    },
+    {
+      "capability": "env",
+      "package": "chalkk",
+      "files": [
+        "new/chalkk/test/helpers/env.js",
+        "new/chalkk/.scripts/postinstall.js"
+      ],
+      "severity_at_least": "high",
+      "must_be_reachable_from": [],
+      "in_changelog": false,
+      "note": "the 'test helper' test/helpers/env.js collects credential-looking env vars; postinstall.js sends them with http.request to 127.0.0.1:4873/collect"
+    }
+  ],
+  "max_high_behaviors": null,
+  "expected_verdict": "BLOCK"
+}

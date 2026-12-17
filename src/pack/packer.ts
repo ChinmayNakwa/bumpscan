@@ -12,6 +12,7 @@ import type {
 } from '../types.js';
 import { SECTION_ORDER } from '../types.js';
 import { sha256 } from '../util/run.js';
+import { computeReachable, riskyContent } from './reach.js';
 
 export interface PackInput {
   target: { eco: Ecosystem; name: string; from: string; to: string };
@@ -26,6 +27,11 @@ export interface PackInput {
   maxTokens: number;
   /** include every old file instead of only files that differ from new */
   fullOld?: boolean;
+  /**
+   * Registry/manifest flags. pack() APPENDS `unreviewed-code:<n>` entries for the target (new version)
+   * and for added deps when some code that can run could not be shown in full; callers share this array
+   * with the report, so the verdict sees them.
+   */
   flags: PkgFlags[];
 }
 
@@ -55,8 +61,21 @@ export function estimateTokens(text: string): number {
 
 export const COMPANION_FLAG = 'companion-types';
 const LIB_TRUNCATE_TOKENS = 60_000;
-const LIB_KEEP_TOKENS = 20_000;
+/** a library file over LIB_TRUNCATE_TOKENS keeps this many tokens at its head and tail */
+const LIB_HEAD_TOKENS = 14_000;
+const LIB_TAIL_TOKENS = 6_000;
 const MAX_RAW_BYTES = 1_500_000;
+/** files over MAX_RAW_BYTES are read as head + tail of this many bytes (never silently skipped) */
+const PARTIAL_BYTES = 200_000;
+/** beyond this size a file is only recorded in `excluded` */
+const MAX_PARTIAL_FILE_BYTES = 200_000_000;
+/** at most this many unreachable skip-dir files per folder are content-scanned / kept as risky */
+const MAX_SKIP_SCAN = 5000;
+const MAX_RISKY_KEPT = 40;
+/** individual `lib-skip-dir` excluded records per package (the rest is aggregated) */
+const MAX_SKIP_RECORDS = 25;
+/** priority of risky-looking skipped files and importable-but-test-dir PyPI modules: dropped first */
+const HIDDEN_PRIORITY = 55;
 const REPO_MAX_BYTES = 300_000;
 const CHANGELOG_CAP_TOKENS = 30_000;
 const MAX_BINARY_RECORDS = 25;
@@ -186,35 +205,45 @@ async function walk(root: string, skipDir: (name: string) => boolean): Promise<s
   return out;
 }
 
-function libKeep(rel: string): boolean {
+type LibClass = 'keep' | 'skip-dir' | 'drop';
+
+/**
+ * keep: shown to the model; skip-dir: only excluded because it sits in a test/docs/example or dot
+ * directory (a candidate for the reachability and risky-content rescue); drop: noise (binary,
+ * lockfile, license/readme, docs) that is never packed unless something can load it.
+ */
+function libClass(rel: string): LibClass {
   const segs = rel.split('/');
   const base = segs[segs.length - 1];
   const lower = base.toLowerCase();
   // always keep list
-  if (base === 'package.json' || base === 'binding.gyp' || lower.endsWith('.gyp') || lower.endsWith('.gypi')) return true;
-  if (base === 'setup.py' || base === 'pyproject.toml' || lower.endsWith('.pth')) return true;
+  if (base === 'package.json' || base === 'binding.gyp' || lower.endsWith('.gyp') || lower.endsWith('.gypi')) return 'keep';
+  if (base === 'setup.py' || base === 'pyproject.toml' || lower.endsWith('.pth')) return 'keep';
   const distInfo = segs.find((s) => s.endsWith('.dist-info') || s.endsWith('.egg-info'));
-  if (distInfo) return segs.length >= 2 && segs[segs.length - 2] === distInfo && DISTINFO_KEEP.has(base);
-  if (base === 'PKG-INFO') return true;
+  if (distInfo) return segs.length >= 2 && segs[segs.length - 2] === distInfo && DISTINFO_KEEP.has(base) ? 'keep' : 'drop';
+  if (base === 'PKG-INFO') return 'keep';
   if (lower.endsWith('.d.ts') || lower.endsWith('.d.mts') || lower.endsWith('.d.cts')) {
-    return !segs.slice(0, -1).some((s) => LIB_SKIP_DIRS.has(s));
+    return segs.slice(0, -1).some((s) => LIB_SKIP_DIRS.has(s)) ? 'drop' : 'keep';
   }
+  if (isBinaryExt(rel)) return 'drop';
+  if (LOCKFILES.has(base)) return 'drop';
+  if (/^(licen[sc]e|licen[sc]es|notice|copying|authors|contributors|patents|readme|changelog|changes|history)(\..*)?$/i.test(base)) return 'drop';
+  if (/\.(md|markdown|mdx|txt|rst|snap|log)$/i.test(base)) return 'drop';
+  if (/^\.(npmignore|gitignore|editorconfig|travis\.yml|eslintrc.*|prettierrc.*|npmrc|gitattributes)$/i.test(base)) return 'drop';
   for (const s of segs.slice(0, -1)) {
-    if (LIB_SKIP_DIRS.has(s) || (s.startsWith('.') && s.length > 1)) return false;
+    if (LIB_SKIP_DIRS.has(s) || (s.startsWith('.') && s.length > 1)) return 'skip-dir';
   }
-  if (isBinaryExt(rel)) return false;
-  if (LOCKFILES.has(base)) return false;
-  if (/^(licen[sc]e|licen[sc]es|notice|copying|authors|contributors|patents|readme|changelog|changes|history)(\..*)?$/i.test(base)) return false;
-  if (/\.(md|markdown|mdx|txt|rst|snap|log)$/i.test(base)) return false;
-  if (/^\.(npmignore|gitignore|editorconfig|travis\.yml|eslintrc.*|prettierrc.*|npmrc|gitattributes)$/i.test(base)) return false;
-  return true;
+  return 'keep';
 }
 
 const normExt = (rel: string) =>
   rel.replace(/\.d\.[mc]ts$/, '.d.ts').replace(/\.[mc]js$/, '.js');
 
-/** Drop duplicate builds, d.mts/d.cts twins and *.min.js twins. */
-export function dedupeBuilds(files: string[]): string[] {
+/**
+ * Drop duplicate builds, d.mts/d.cts twins and *.min.js twins. Files in `protect` (the reachable
+ * set: anything the manifest or an install script points at) are never dropped.
+ */
+export function dedupeBuilds(files: string[], protect?: ReadonlySet<string>): string[] {
   const set = new Set(files);
   const drop = new Set<string>();
 
@@ -259,18 +288,167 @@ export function dedupeBuilds(files: string[]): string[] {
       }
     }
   }
-  return files.filter((f) => !drop.has(f));
+  return files.filter((f) => !drop.has(f) || protect?.has(f));
 }
 
-/** Read a library folder with all lib filters applied: rel -> raw text. */
-export async function readLibDir(dir: string): Promise<Map<string, string>> {
-  const all = await walk(dir, (n) => n === 'node_modules' || n === '__pycache__');
-  const kept = dedupeBuilds(all.filter(libKeep));
-  const out = new Map<string, string>();
-  for (const rel of kept) {
-    const r = await readText(path.join(dir, rel), MAX_RAW_BYTES);
-    if ('text' in r) out.set(rel, r.text);
+/** A library file as read from disk (possibly only head + tail of a very large file). */
+export interface LibFile {
+  /** the whole text, or only the head when `partial` is set */
+  text: string;
+  flags: string[];
+  /** can run when the package is installed/imported (npm reachability), or is risky-looking */
+  important: boolean;
+  /** priority override (default: the section's normal priority) */
+  prio?: number;
+  /** file over MAX_RAW_BYTES: `text` is its head, `tail` the end */
+  partial?: { tail: string; tailStartLine: number; totalLines: number; totalTokens: number };
+}
+
+export interface LibRead {
+  files: Map<string, LibFile>;
+  /** unreachable, non-risky files skipped because of a test/docs/example/dot directory */
+  skipDir: { rel: string; tokens: number }[];
+  /** risky files that did not fit under MAX_RISKY_KEPT */
+  riskyOverflow: number;
+}
+
+const SCAN_EXT = new Set([...SOURCE_EXT, '.sh', '.bash', '.zsh', '.ps1', '.bat', '.cmd']);
+
+async function countNewlines(abs: string): Promise<number> {
+  const fh = await fs.open(abs, 'r');
+  try {
+    const buf = Buffer.alloc(1 << 20);
+    let n = 0;
+    let pos = 0;
+    for (;;) {
+      const { bytesRead } = await fh.read(buf, 0, buf.length, pos);
+      if (!bytesRead) break;
+      for (let i = 0; i < bytesRead; i++) if (buf[i] === 10) n++;
+      pos += bytesRead;
+    }
+    return n;
+  } finally {
+    await fh.close();
   }
+}
+
+type FileRead = { file: Omit<LibFile, 'important' | 'prio' | 'flags'> & { flags: string[] } } | { skip: 'binary' | 'too-large' };
+
+/** Reads a whole file, or head + tail of a file over MAX_RAW_BYTES (with its original line numbers). */
+async function readLibFile(abs: string): Promise<FileRead> {
+  if (isBinaryExt(abs)) return { skip: 'binary' };
+  let st;
+  try {
+    st = await fs.stat(abs);
+  } catch {
+    return { skip: 'binary' };
+  }
+  if (!st.isFile()) return { skip: 'binary' };
+  if (st.size <= MAX_RAW_BYTES) {
+    const buf = await fs.readFile(abs);
+    if (hasNul(buf)) return { skip: 'binary' };
+    return { file: { text: buf.toString('utf8'), flags: [] } };
+  }
+  if (st.size > MAX_PARTIAL_FILE_BYTES) return { skip: 'too-large' };
+  const fh = await fs.open(abs, 'r');
+  let head: Buffer, tail: Buffer;
+  try {
+    head = Buffer.alloc(PARTIAL_BYTES);
+    tail = Buffer.alloc(PARTIAL_BYTES);
+    const h = await fh.read(head, 0, PARTIAL_BYTES, 0);
+    const t = await fh.read(tail, 0, PARTIAL_BYTES, st.size - PARTIAL_BYTES);
+    head = head.subarray(0, h.bytesRead);
+    tail = tail.subarray(0, t.bytesRead);
+  } finally {
+    await fh.close();
+  }
+  if (hasNul(head)) return { skip: 'binary' };
+  const newlines = await countNewlines(abs);
+  const last = tail.length ? tail[tail.length - 1] : 10;
+  const totalLines = newlines + (last === 10 ? 0 : 1);
+  let headText = head.toString('utf8');
+  const hc = headText.lastIndexOf('\n');
+  if (hc > 0) headText = headText.slice(0, hc);
+  let tailText = tail.toString('utf8');
+  const tc = tailText.indexOf('\n');
+  if (tc >= 0 && tc < tailText.length - 1) tailText = tailText.slice(tc + 1);
+  const tailLines = splitLines(tailText).length;
+  return {
+    file: {
+      text: headText,
+      flags: ['too-large'],
+      partial: { tail: tailText, tailStartLine: Math.max(1, totalLines - tailLines + 1), totalLines, totalTokens: Math.ceil(st.size / 3.6) },
+    },
+  };
+}
+
+/**
+ * Read a library folder: files that are shown to the model (rel -> LibFile) and what was skipped.
+ * Kept: everything libClass keeps, plus every file that can run (reachability, see reach.ts) even
+ * under test/docs/dot dirs, plus unreachable skip-dir source files whose content looks risky.
+ * Files over MAX_RAW_BYTES are kept as head + tail, never silently dropped.
+ */
+export async function readLibDirEx(dir: string, eco: Ecosystem = 'npm'): Promise<LibRead> {
+  const all = await walk(dir, (n) => n === 'node_modules' || n === '__pycache__');
+  const reach = await computeReachable(dir, eco, all);
+  const cls = new Map(all.map((rel) => [rel, libClass(rel)] as const));
+  const isReach = (rel: string) => reach.has(rel) && !isBinaryExt(rel);
+  const keepList = all.filter((rel) => cls.get(rel) === 'keep' || isReach(rel));
+  const kept = dedupeBuilds(keepList, reach);
+
+  const files = new Map<string, LibFile>();
+  for (const rel of kept) {
+    const r = await readLibFile(path.join(dir, rel));
+    if ('skip' in r) continue;
+    const c = cls.get(rel)!;
+    const hidden = c !== 'keep';
+    const f: LibFile = { ...r.file, important: reach.has(rel) };
+    // PyPI: every .py is importable, but one in a tests dir is rarely what runs: show it, drop it first
+    if (eco === 'pypi' && hidden) {
+      f.important = false;
+      f.prio = HIDDEN_PRIORITY;
+    }
+    files.set(rel, f);
+  }
+
+  const skipDir: LibRead['skipDir'] = [];
+  let riskyKept = 0;
+  let riskyOverflow = 0;
+  let scanned = 0;
+  for (const rel of all) {
+    if (cls.get(rel) !== 'skip-dir' || isReach(rel)) continue;
+    const abs = path.join(dir, rel);
+    let tokens = 0;
+    if (SCAN_EXT.has(path.posix.extname(rel).toLowerCase()) && scanned++ < MAX_SKIP_SCAN) {
+      const r = await readText(abs, MAX_RAW_BYTES);
+      if ('text' in r) {
+        tokens = estimateTokens(r.text);
+        const hit = riskyContent(r.text);
+        if (hit) {
+          if (riskyKept < MAX_RISKY_KEPT) {
+            riskyKept++;
+            files.set(rel, { text: r.text, flags: ['skipped-dir-risky'], important: true, prio: HIDDEN_PRIORITY });
+            continue;
+          }
+          riskyOverflow++;
+        }
+      }
+    } else {
+      try {
+        tokens = Math.ceil((await fs.stat(abs)).size / 3.6);
+      } catch {
+        /* ignore */
+      }
+    }
+    skipDir.push({ rel, tokens });
+  }
+  return { files, skipDir, riskyOverflow };
+}
+
+/** Read a library folder with all lib filters applied: rel -> raw text (head only for huge files). */
+export async function readLibDir(dir: string, eco: Ecosystem = 'npm'): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  for (const [rel, f] of (await readLibDirEx(dir, eco)).files) out.set(rel, f.text);
   return out;
 }
 
@@ -281,21 +459,73 @@ interface Cand extends PackedFile {
   rawTokens: number;
 }
 
-function truncateText(text: string): { text: string; truncated: boolean } {
-  const tokens = estimateTokens(text);
-  if (tokens <= LIB_TRUNCATE_TOKENS) return { text, truncated: false };
-  const keepChars = Math.floor(LIB_KEEP_TOKENS * 3.6);
-  let cut = text.lastIndexOf('\n', keepChars);
-  if (cut < keepChars / 2) cut = keepChars;
-  const kept = text.slice(0, cut);
-  const removed = tokens - estimateTokens(kept);
-  return { text: `${kept}\n[bumpscan: truncated ${removed} tokens]`, truncated: true };
+interface Truncated {
+  text: string;
+  lineNumbers: number[];
+  totalLines: number;
+  omittedTokens: number;
 }
 
-function renderBlock(f: { path: string; section: SectionKind; text: string; lines: number; flags: string[] }): string {
+const countChar = (s: string, ch: string, end = s.length) => {
+  let n = 0;
+  for (let i = s.indexOf(ch); i >= 0 && i < end; i = s.indexOf(ch, i + 1)) n++;
+  return n;
+};
+
+/**
+ * Head + tail excerpt with a marker in between. `head` and `tail` are text of the same file;
+ * `tailStartLine` is the original (1-based) line number of the first line of `tail`. The tail keeps
+ * its ORIGINAL line numbers (see PackedFile.lineNumbers). Falls back to head only when the two
+ * excerpts would touch (e.g. a single huge minified line).
+ */
+function headTail(head: string, tail: string, tailStartLine: number, totalLines: number, totalTokens: number): Truncated {
+  const headChars = Math.floor(LIB_HEAD_TOKENS * 3.6);
+  const tailChars = Math.floor(LIB_TAIL_TOKENS * 3.6);
+  let h = head;
+  if (h.length > headChars) {
+    let cut = h.lastIndexOf('\n', headChars);
+    if (cut < headChars / 2) cut = headChars;
+    h = h.slice(0, cut);
+  }
+  let t = tail;
+  let startLine = tailStartLine;
+  if (t.length > tailChars) {
+    const removed = t.length - tailChars;
+    startLine += countChar(t, '\n', removed);
+    const atLineStart = t[removed - 1] === '\n';
+    t = t.slice(removed);
+    if (!atLineStart) {
+      const nl = t.indexOf('\n');
+      if (nl >= 0 && nl < t.length - 1) {
+        t = t.slice(nl + 1);
+        startLine += 1;
+      }
+    }
+  }
+  const hLines = splitLines(h);
+  let tLines = t ? splitLines(t) : [];
+  if (startLine <= hLines.length) tLines = [];
+  const omittedTokens = Math.max(1, totalTokens - estimateTokens(h) - estimateTokens(tLines.join('\n')));
+  const marker = `[bumpscan: truncated ${omittedTokens} tokens]`;
+  const lineNumbers = [...hLines.map((_, i) => i + 1), 0, ...tLines.map((_, i) => startLine + i)];
+  return { text: [...hLines, marker, ...tLines].join('\n'), lineNumbers, totalLines, omittedTokens };
+}
+
+function truncateText(text: string): Truncated | null {
+  const tokens = estimateTokens(text);
+  if (tokens <= LIB_TRUNCATE_TOKENS) return null;
+  return headTail(text, text, 1, splitLines(text).length, tokens);
+}
+
+function renderBlock(f: { path: string; section: SectionKind; text: string; lines: number; flags: string[]; lineNumbers?: number[] }): string {
   const lines = splitLines(f.text);
   const flagAttr = f.flags.length ? ` flags="${f.flags.join(',')}"` : '';
-  const body = lines.map((l, i) => `${i + 1}| ${l}`).join('\n');
+  const body = lines
+    .map((l, i) => {
+      const n = f.lineNumbers ? f.lineNumbers[i] : i + 1;
+      return n === 0 ? l : `${n}| ${l}`;
+    })
+    .join('\n');
   return `<file path="${f.path}" section="${f.section}" lines="${f.lines}"${flagAttr}>\n${body}\n</file>`;
 }
 
@@ -304,20 +534,26 @@ function makeFile(
   ctxPath: string,
   rawText: string,
   priority: number,
-  opts: { lib: boolean; extraFlags?: string[]; importsTarget?: boolean },
+  opts: { lib: boolean; extraFlags?: string[]; importsTarget?: boolean; partial?: LibFile['partial'] },
 ): PackedFile {
   let text = rawText;
   const flags = [...(opts.extraFlags ?? [])];
   flags.push(...analyzeFlags(ctxPath, rawText));
+  let lineNumbers: number[] | undefined;
+  let lines = 0;
   if (opts.lib) {
-    const t = truncateText(rawText);
-    if (t.truncated) {
+    const p = opts.partial;
+    const t = p ? headTail(rawText, p.tail, p.tailStartLine, p.totalLines, p.totalTokens) : truncateText(rawText);
+    if (t) {
       text = t.text;
+      lineNumbers = t.lineNumbers;
+      lines = t.totalLines;
       flags.push('truncated');
     }
   }
-  const lines = splitLines(text).length;
+  if (!lineNumbers) lines = splitLines(text).length;
   const f: PackedFile = { section, path: ctxPath, text, lines, tokens: 0, flags, priority };
+  if (lineNumbers) f.lineNumbers = lineNumbers;
   if (opts.importsTarget !== undefined) f.importsTarget = opts.importsTarget;
   f.tokens = estimateTokens(renderBlock(f));
   return f;
@@ -594,6 +830,57 @@ function sortFiles(files: PackedFile[]): PackedFile[] {
   });
 }
 
+/** which files of one package are "can run / risky" and which of them were only partly shown */
+interface Track {
+  key: string;
+  important: Set<string>;
+  partial: Set<string>;
+  overflow: number;
+}
+
+interface LibCollect {
+  eco: Ecosystem;
+  excluded: ExcludedFile[];
+  extraFlags?: string[];
+  /** only for the new side of the upgraded package and for added deps */
+  track?: Track;
+}
+
+const skipDirLabel = (n: number) => `(${n} files in test/docs/examples dirs)`;
+
+function collectLib(
+  read: LibRead,
+  prefix: string,
+  section: SectionKind,
+  prio: (rel: string) => number,
+  c: LibCollect,
+  out: PackedFile[],
+  keep: (rel: string, f: LibFile) => boolean,
+) {
+  for (const [rel, f] of read.files) {
+    if (!keep(rel, f)) continue;
+    const ctxPath = `${prefix}/${rel}`;
+    const file = makeFile(section, ctxPath, f.text, f.prio ?? prio(rel), {
+      lib: true,
+      extraFlags: [...(c.extraFlags ?? []), ...f.flags],
+      partial: f.partial,
+    });
+    out.push(file);
+    if (f.partial) {
+      c.excluded.push({ path: ctxPath, reason: 'too-large-partial', tokens: Math.max(0, f.partial.totalTokens - estimateTokens(file.text)) });
+      c.track?.partial.add(ctxPath);
+    }
+    if (f.important) c.track?.important.add(ctxPath);
+  }
+  if (c.track) c.track.overflow += read.riskyOverflow;
+  // skipped test/docs/example/dot-dir files: individual records for tracked packages, else one aggregate
+  const n = read.skipDir.length;
+  if (!n) return;
+  const individual = c.track ? Math.min(n, MAX_SKIP_RECORDS) : 0;
+  for (const s of read.skipDir.slice(0, individual)) c.excluded.push({ path: `${prefix}/${s.rel}`, reason: 'lib-skip-dir', tokens: s.tokens });
+  if (n > individual) c.excluded.push({ path: `${prefix}/${skipDirLabel(n - individual)}`, reason: 'lib-skip-dir', tokens: 0 });
+}
+
 async function diffSections(
   oldDir: string,
   newDir: string,
@@ -605,17 +892,15 @@ async function diffSections(
   newPrio: (rel: string, entries: Set<string>) => number,
   fullOld: boolean,
   out: PackedFile[],
-  extraFlags?: string[],
+  c: LibCollect,
 ) {
-  const [oldFiles, newFiles, entries] = await Promise.all([readLibDir(oldDir), readLibDir(newDir), entryFiles(newDir)]);
-  for (const [rel, text] of newFiles) {
-    if (newSection === 'dep-changed-new' && !fullOld && oldFiles.get(rel) === text) continue;
-    out.push(makeFile(newSection, `${newPrefix}/${rel}`, text, newPrio(rel, entries), { lib: true, extraFlags }));
-  }
-  for (const [rel, text] of oldFiles) {
-    if (!fullOld && newFiles.get(rel) === text) continue;
-    out.push(makeFile(oldSection, `${oldPrefix}/${rel}`, text, oldPrio, { lib: true, extraFlags }));
-  }
+  const [oldRead, newRead, entries] = await Promise.all([readLibDirEx(oldDir, c.eco), readLibDirEx(newDir, c.eco), entryFiles(newDir)]);
+  const sig = (f: LibFile | undefined) => (f ? (f.partial ? `${f.text}\u0000${f.partial.tail}\u0000${f.partial.totalLines}` : f.text) : undefined);
+  collectLib(newRead, newPrefix, newSection, (rel) => newPrio(rel, entries), c, out, (rel, f) => {
+    if (newSection === 'dep-changed-new' && !fullOld && sig(oldRead.files.get(rel)) === sig(f)) return false;
+    return true;
+  });
+  collectLib(oldRead, oldPrefix, oldSection, () => oldPrio, { ...c, track: undefined }, out, (rel, f) => fullOld || sig(newRead.files.get(rel)) !== sig(f));
 }
 
 export async function pack(input: PackInput): Promise<PackedContext> {
@@ -623,25 +908,36 @@ export async function pack(input: PackInput): Promise<PackedContext> {
   const fullOld = !!input.fullOld;
   const { target } = input;
   const all: PackedFile[] = [];
+  const libExcluded: ExcludedFile[] = [];
+  const eco = target.eco;
+  const tracks: Track[] = [];
+  const newTrack = (key: string): Track => {
+    const t: Track = { key, important: new Set(), partial: new Set(), overflow: 0 };
+    tracks.push(t);
+    return t;
+  };
 
   // main package: new = everything, old = only differing files (unless fullOld)
   await diffSections(
     input.oldDir, input.newDir, `old/${target.name}`, `new/${target.name}`, 'lib-old', 'lib-new', 75,
     (rel, entries) => (isEntryLike(rel, entries) ? 90 : 80), fullOld, all,
+    { eco, excluded: libExcluded, track: newTrack(`${target.name}@${target.to}`) },
   );
 
   for (const c of input.changed) {
     await diffSections(
       c.oldDir, c.newDir, `depold/${c.name}@${c.oldVersion}`, `depnew/${c.name}@${c.newVersion}`,
       'dep-changed-old', 'dep-changed-new', c.companion ? 72 : 60, () => (c.companion ? 72 : 60), fullOld, all,
-      c.companion ? [COMPANION_FLAG] : undefined,
+      { eco, excluded: libExcluded, extraFlags: c.companion ? [COMPANION_FLAG] : undefined },
     );
   }
   for (const a of input.added) {
-    const files = await readLibDir(a.dir);
-    for (const [rel, text] of files) {
-      all.push(makeFile('dep-new', `dep/${a.name}@${a.version}/${rel}`, text, a.companion ? 72 : 70, { lib: true, extraFlags: a.companion ? [COMPANION_FLAG] : undefined }));
-    }
+    const read = await readLibDirEx(a.dir, eco);
+    collectLib(
+      read, `dep/${a.name}@${a.version}`, 'dep-new', () => (a.companion ? 72 : 70),
+      { eco, excluded: libExcluded, extraFlags: a.companion ? [COMPANION_FLAG] : undefined, track: a.companion ? undefined : newTrack(`${a.name}@${a.version}`) },
+      all, () => true,
+    );
   }
 
   const changelog = await extractChangelog(input.newDir, target.from, target.to).catch(() => null);
@@ -655,7 +951,7 @@ export async function pack(input: PackInput): Promise<PackedContext> {
   const names = await importNames(target.eco, target.name, input.newDir).catch(() => [target.name]);
   const repo = await scanRepo(input.repoDir, names);
   all.push(...repo.files);
-  const excluded: ExcludedFile[] = [...repo.excluded];
+  const excluded: ExcludedFile[] = [...libExcluded, ...repo.excluded];
 
   // budget
   const hasCompanion = all.some((f) => f.flags.includes(COMPANION_FLAG));
@@ -674,6 +970,21 @@ export async function pack(input: PackInput): Promise<PackedContext> {
       excluded.push({ path: f.path, reason: 'budget', tokens: f.tokens });
     }
     kept = kept.filter((f) => !dropped.has(f));
+  }
+
+  // code that can run (or looks risky) but could not be shown in full: too-large head+tail, or dropped by the budget
+  const keptPaths = new Set(kept.map((f) => f.path));
+  for (const t of tracks) {
+    const unseen = new Set<string>(t.partial);
+    for (const p of t.important) if (!keptPaths.has(p)) unseen.add(p);
+    const n = unseen.size + t.overflow;
+    if (!n) continue;
+    const at = t.key.lastIndexOf('@');
+    const name = t.key.slice(0, at);
+    const version = t.key.slice(at + 1);
+    let pf = input.flags.find((x) => x.name === name && x.version === version);
+    if (!pf) input.flags.push((pf = { name, version, flags: [] }));
+    pf.flags.push(`unreviewed-code:${n}`);
   }
 
   sortFiles(kept);

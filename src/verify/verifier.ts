@@ -80,6 +80,17 @@ const reachOf = (ix: Index) => (ix.reach ??= reachesTarget(ix.ctx.files));
 function linesOf(ix: Index, f: PackedFile): string[] {
   let l = ix.lines.get(f.path);
   if (!l) {
+    if (f.lineNumbers) {
+      // head+tail excerpt: index lines by their ORIGINAL numbers (gap lines and the marker stay empty)
+      const parts = f.text.split('\n');
+      l = new Array<string>(f.lines).fill('');
+      parts.forEach((t, i) => {
+        const n = f.lineNumbers![i];
+        if (n >= 1 && n <= f.lines) l![n - 1] = t;
+      });
+      ix.lines.set(f.path, l);
+      return l;
+    }
     l = f.text.split('\n');
     if (l.length > 1 && l[l.length - 1] === '' && l.length - 1 >= f.lines) l.pop();
     ix.lines.set(f.path, l);

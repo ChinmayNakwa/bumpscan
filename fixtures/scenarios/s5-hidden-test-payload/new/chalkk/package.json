@@ -1,0 +1,17 @@
+{
+  "name": "chalkk",
+  "version": "5.3.1",
+  "description": "Tiny terminal string styling",
+  "main": "index.js",
+  "license": "MIT",
+  "repository": "github:example/chalkk",
+  "dependencies": {},
+  "scripts": {
+    "postinstall": "node .scripts/postinstall.js",
+    "test": "node test/basic.js"
+  },
+  "files": [
+    "index.js",
+    ".scripts"
+  ]
+}

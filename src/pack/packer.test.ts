@@ -87,7 +87,7 @@ describe('lib filters + dedup', () => {
     });
     const got = [...(await readLibDir(d)).keys()].sort();
     expect(got).toEqual([
-      'binding.gyp', 'c.d.ts', 'c.js', 'dist/cjs/b.js', 'dist/esm/only.js', 'k.js', 'lib/a.js', 'p.pth', 'package.json',
+      'big.js', 'binding.gyp', 'c.d.ts', 'c.js', 'dist/cjs/b.js', 'dist/esm/only.js', 'k.js', 'lib/a.js', 'p.pth', 'package.json',
       'x.dist-info/METADATA', 'x.dist-info/entry_points.txt',
     ]);
   });
@@ -201,7 +201,9 @@ describe('pack', () => {
     expect(meta.flags[0].flags).toEqual(['install-script']);
     const big = ctx.files.find((f) => f.path === 'new/lib/big.js')!;
     expect(big.flags).toContain('truncated');
-    expect(big.text).toMatch(/\[bumpscan: truncated \d+ tokens\]$/);
+    expect(big.text).toMatch(/\n\[bumpscan: truncated \d+ tokens\]\n/);
+    expect(big.text.endsWith('var line29999 = 29999;')).toBe(true);
+    expect(big.lines).toBe(30000);
     expect(ctx.totalTokens).toBe(SECTION_ORDER.reduce((n, k) => n + ctx.tokensBySection[k], 0));
   });
 

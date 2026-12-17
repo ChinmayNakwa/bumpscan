@@ -14,6 +14,7 @@ const EXPLAIN: Record<string, string> = {
   'new-package<30d': 'The package itself is less than 30 days old.',
   'native-build': 'Compiles native code during install.',
   'sdist-only': 'Source distribution only (no wheel): setup code runs during install.',
+  'skipped-dir-risky': 'A file in a test/docs/example/dot directory that nothing loads still contains risky calls (process, network, eval, env), so it was packed anyway.',
   'registry-metadata-unavailable': 'Registry metadata could not be fetched, so age and publisher checks were skipped.',
 };
 
@@ -21,6 +22,8 @@ const EXPLAIN: Record<string, string> = {
 export function explainFlag(flag: string): string | undefined {
   const t = /^typosquat-of:(.+)$/.exec(flag);
   if (t) return `Name is one character away from the popular package "${t[1]}". Check that this is the one you meant.`;
+  const u = /^unreviewed-code:(\d+)$/.exec(flag);
+  if (u) return `${u[1]} file(s) that can run were too large or over budget to show the model in full, so they were only partly reviewed.`;
   return EXPLAIN[flag];
 }
 

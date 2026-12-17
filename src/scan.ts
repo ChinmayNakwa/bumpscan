@@ -96,6 +96,11 @@ export async function localFlags(p: ResolvedPkg, isAdded = false): Promise<PkgFl
 async function resolveTrees(opts: ScanOptions, log: (m: string) => void): Promise<{ from: string; to: string; oldTree: Tree; newTree: Tree }> {
   const { spec } = opts;
   if (spec.eco === 'local') {
+    if (opts.mode === 'add' && opts.localNew && !opts.localOld) {
+      // add mode without --old: first release, empty baseline
+      const newTree = await resolveLocalTree(opts.localNew);
+      return { from: '', to: newTree.root.version, oldTree: { root: { eco: 'local', name: newTree.root.name, version: '' }, pkgs: new Map(), notes: [] }, newTree };
+    }
     if (!opts.localOld || !opts.localNew) throw new Error('local mode needs --old and --new folders');
     const [oldTree, newTree] = await Promise.all([resolveLocalTree(opts.localOld), resolveLocalTree(opts.localNew)]);
     return { from: oldTree.root.version, to: newTree.root.version, oldTree, newTree };

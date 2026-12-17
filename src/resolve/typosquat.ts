@@ -45,7 +45,7 @@ const stripAffix = (s: string) => s.replace(/^(js-|python-|py-)/, '').replace(/(
 
 /** Returns the popular package that `name` imitates, else undefined. */
 export function typosquatOf(eco: Ecosystem, name: string): string | undefined {
-  const set = SETS[eco];
+  const set = SETS[eco === 'local' ? 'npm' : eco];
   if (!set) return undefined;
   let n = name.toLowerCase();
   if (eco === 'pypi') n = n.replace(/[_.]+/g, '-');

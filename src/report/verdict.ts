@@ -47,7 +47,10 @@ export function computeVerdict(
     for (const fl of pf.flags) {
       if (/^(pre|post)?install-script$/.test(fl)) review.push(`${id} runs a ${fl.replace('-script', '')} script when installed`);
       else if (fl.startsWith('new-publisher:')) review.push(`${id} was published by a new maintainer (${fl.slice('new-publisher:'.length)})`);
-      else if (fl === 'provenance-dropped') review.push(`${id} dropped its build provenance attestation`);
+      else if (fl.startsWith('unreviewed-code:')) {
+        const n = Number(fl.slice('unreviewed-code:'.length));
+        review.push(`${n} file${n === 1 ? '' : 's'} of ${id} that can run ${n === 1 ? 'was' : 'were'} too large to review fully`);
+      } else if (fl === 'provenance-dropped') review.push(`${id} dropped its build provenance attestation`);
     }
   }
   if (block.length) return { level: 'BLOCK', reasons: [...block, ...review] };

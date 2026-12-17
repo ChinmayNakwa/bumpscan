@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { scan } from '../scan.js';
+import { scanAdd } from '../add.js';
 import { allSites, type BehaviorFinding, type Checked, type Report, type Severity } from '../types.js';
 
 export interface ExpectedBehavior {
@@ -21,7 +22,10 @@ export interface Expected {
   to: string;
   old: string;
   new: string;
-  app: string;
+  /** upgrade scenarios: the app that uses the package. Add scenarios have none. */
+  app?: string;
+  /** 'add': run as `bumpscan add --eco local --old --new` (install review) instead of an upgrade scan */
+  mode?: 'add';
   breaks: { file: string; line: number; symbol?: string }[];
   behaviors: ExpectedBehavior[];
   max_high_behaviors: number;
@@ -164,13 +168,16 @@ export async function runPlanted(root = 'fixtures/scenarios', log: (m: string) =
   for (const { dir, exp } of await loadScenarios(root)) {
     log(`planted ${exp.id}`);
     try {
-      const { report } = await scan({
-        spec: { eco: 'local', name: exp.package, from: exp.from, to: exp.to },
-        localOld: path.join(dir, exp.old),
-        localNew: path.join(dir, exp.new),
-        repoDir: path.join(dir, exp.app),
-        calls: { breakage: true, behavior: true },
-      });
+      const { report } =
+        exp.mode === 'add'
+          ? await scanAdd({ spec: { eco: 'local', name: exp.package, version: exp.to }, localOld: path.join(dir, exp.old), localNew: path.join(dir, exp.new) })
+          : await scan({
+              spec: { eco: 'local', name: exp.package, from: exp.from, to: exp.to },
+              localOld: path.join(dir, exp.old),
+              localNew: path.join(dir, exp.new),
+              repoDir: path.join(dir, exp.app ?? 'app'),
+              calls: { breakage: true, behavior: true },
+            });
       if (outDir) {
         const d = path.join(outDir, 'planted', exp.id);
         await fs.mkdir(d, { recursive: true });
