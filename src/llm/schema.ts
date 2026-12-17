@@ -26,7 +26,7 @@ const CITATION = obj({
 
 const citations = { type: 'array', items: CITATION };
 
-const BREAK_FINDING = obj({
+const BREAK_PROPS: Record<string, unknown> = {
   title: { type: 'string' },
   severity: { type: 'string', enum: SEVERITIES },
   confidence: { type: 'number', minimum: 0, maximum: 1 },
@@ -36,7 +36,18 @@ const BREAK_FINDING = obj({
   cause: citations,
   old_vs_new: { type: 'string', description: 'What the old version did versus what the new one does' },
   fix: { type: 'string', description: 'Concrete fix for the user code' },
-});
+};
+// symbols is OPTIONAL (not in `required`) and only offered when BUMPSCAN_SYMBOLS_PROMPT=1 (see prompts.ts), so strict mode and old recordings are unaffected
+const BREAK_FINDING =
+  process.env.BUMPSCAN_SYMBOLS_PROMPT === '1'
+    ? {
+        ...obj(BREAK_PROPS),
+        properties: {
+          ...BREAK_PROPS,
+          symbols: { type: 'array', items: { type: 'string' }, description: 'Exact API identifiers whose change causes this break, as they appear in the user code' },
+        },
+      }
+    : obj(BREAK_PROPS);
 
 const BEHAVIOR_FINDING = obj({
   title: { type: 'string' },

@@ -61,7 +61,7 @@ export const isConfigPath = (p: string) => CONFIG_RE.test(p);
 
 /* ---------- citation checking ---------- */
 
-interface Index {
+export interface Index {
   byPath: Map<string, PackedFile>;
   lines: Map<string, string[]>;
   ctx: PackedContext;
@@ -69,7 +69,7 @@ interface Index {
   reach?: Set<string>;
 }
 
-function buildIndex(ctx: PackedContext): Index {
+export function buildIndex(ctx: PackedContext): Index {
   const byPath = new Map<string, PackedFile>();
   for (const f of ctx.files) byPath.set(f.path, f);
   return { byPath, lines: new Map(), ctx };
@@ -77,7 +77,7 @@ function buildIndex(ctx: PackedContext): Index {
 
 const reachOf = (ix: Index) => (ix.reach ??= reachesTarget(ix.ctx.files));
 
-function linesOf(ix: Index, f: PackedFile): string[] {
+export function linesOf(ix: Index, f: PackedFile): string[] {
   let l = ix.lines.get(f.path);
   if (!l) {
     if (f.lineNumbers) {
@@ -123,7 +123,7 @@ interface CiteResult {
   notes: string[];
 }
 
-function checkCitation(ix: Index, c: Citation): CiteResult {
+export function checkCitation(ix: Index, c: Citation): CiteResult {
   const notes: string[] = [];
   const fail = (why: string): CiteResult => ({ ok: false, cit: c, notes: [`${why}: ${c?.path}:${c?.start}-${c?.end}`] });
   if (!c || typeof c.path !== 'string') return fail('malformed citation');

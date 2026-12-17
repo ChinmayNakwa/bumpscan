@@ -74,7 +74,7 @@ export function renderPackage(r: Report, o: CommentOptions, withDropped = true):
       out.push('| Location | Severity | Issue | Fix |', '| --- | --- | --- | --- |');
       for (const b of breaks) {
         const f = b.finding;
-        out.push(`| ${cite(f.user_site, o)}${f.more_sites?.length ? ` (+${f.more_sites.length} more sites)` : ''} | ${f.severity}${b.status === 'weak' ? ' (weak)' : ''} | ${cell(f.title)} | ${cell(f.fix)} |`);
+        out.push(`| ${cite(f.user_site, o)}${f.more_sites?.length ? ` (+${f.more_sites.length} more sites)` : ''}${f.expanded?.length ? ` (+${f.expanded.length} found by search)` : ''} | ${f.severity}${b.status === 'weak' ? ' (weak)' : ''} | ${cell(f.title)} | ${cell(f.fix)} |`);
       }
     } else out.push('None found.');
     out.push('');

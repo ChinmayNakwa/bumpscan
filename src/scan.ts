@@ -25,6 +25,7 @@ import { callSavant } from './llm/savant.js';
 import { SYSTEM_PROMPT, addBehaviorTask, behaviorTask, breakageTask } from './llm/prompts.js';
 import { BEHAVIOR_SCHEMA, BREAKAGE_SCHEMA } from './llm/schema.js';
 import { buildSnippets, verifyBehaviors, verifyBreaks } from './verify/verifier.js';
+import { expandBreaks } from './verify/expand.js';
 import { computeVerdict } from './report/verdict.js';
 import { makePatch } from './patch/patcher.js';
 import { mapLimit } from './util/run.js';
@@ -48,6 +49,8 @@ export interface ScanOptions {
   companionTypes?: boolean;
   /** default 'upgrade'. 'add': spec.from is the previous release or '' (no previous release: empty baseline) */
   mode?: ScanMode;
+  /** default true: add every other use of each broken API found by search (src/verify/expand.ts); false = model sites only */
+  expand?: boolean;
   /** run tsc on the patched temp copy */
   typecheck?: boolean;
   log?: (msg: string) => void;
@@ -321,6 +324,10 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
     const proposed = rawBreaks.reduce((a, f) => a + (Array.isArray(f.more_sites) ? f.more_sites.length : 0), 0);
     const kept = report.breaks.reduce((a, b) => a + (b.finding.more_sites?.length ?? 0), 0);
     log(`  more_sites: ${proposed} proposed, ${kept} verified`);
+  }
+  if (want.breakage && opts.expand !== false && process.env.BUMPSCAN_NO_EXPAND !== '1') {
+    const x = expandBreaks(report.breaks, ctx);
+    log(`  search: ${x.added} more sites from ${x.symbols} symbols in ${x.breaks} breaks (${x.tooGeneric} too generic)`);
   }
   report.behaviors = verifyBehaviors(rawBehaviors, ctx);
   report.snippets = buildSnippets(report.breaks, report.behaviors, ctx);

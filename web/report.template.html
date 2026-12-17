@@ -329,7 +329,7 @@ const REPORT = /*__BUMPSCAN_DATA__*/null;
     return h('section', { class: 'card', 'aria-label': 'Findings' }, [
       h('h2', null, 'Findings'),
       h('div', { class: 'stats' }, [
-        !ADD && h('div', { class: 'stat' + (vBreaks.length ? ' bad' : '') }, [h('b', null, vBreaks.length), h('span', null, 'breaks verified' + (function () { var fs = {}; vBreaks.concat(wBreaks).forEach(function (c) { [c.finding.user_site].concat(c.finding.more_sites || []).forEach(function (s) { fs[s.path] = 1; }); }); var n = Object.keys(fs).length; return n ? ' across ' + n + ' file' + (n === 1 ? '' : 's') : ''; })())]),
+        !ADD && h('div', { class: 'stat' + (vBreaks.length ? ' bad' : '') }, [h('b', null, vBreaks.length), h('span', null, 'breaks verified' + (function () { var fs = {}; vBreaks.concat(wBreaks).forEach(function (c) { [c.finding.user_site].concat(c.finding.more_sites || [], c.finding.expanded || []).forEach(function (s) { fs[s.path] = 1; }); }); var n = Object.keys(fs).length; return n ? ' across ' + n + ' file' + (n === 1 ? '' : 's') : ''; })())]),
         h('div', { class: 'stat' + (vBeh.length ? ' bad' : '') }, [h('b', null, vBeh.length), h('span', null, 'behaviors verified')]),
         h('div', { class: 'stat' + (weak ? ' warn' : '') }, [h('b', null, weak), h('span', null, 'weak')]),
         h('div', { class: 'stat' }, [h('b', null, dropped.length), h('span', null, 'dropped by verifier')])
@@ -382,6 +382,12 @@ const REPORT = /*__BUMPSCAN_DATA__*/null;
       f.more_sites && f.more_sites.length ? h('details', { class: 'sites' }, [
         h('summary', null, '+' + f.more_sites.length + ' more site' + (f.more_sites.length === 1 ? '' : 's')),
         h('ul', null, f.more_sites.map(function (s) {
+          return h('li', null, [h('code', null, stripPrefix(s.path) + ':' + s.start + (s.end > s.start ? '-' + s.end : '')), ' ', h('span', { class: 'q' }, s.quote)]);
+        }))
+      ]) : null,
+      f.expanded && f.expanded.length ? h('details', { class: 'sites' }, [
+        h('summary', null, '+' + f.expanded.length + ' site' + (f.expanded.length === 1 ? '' : 's') + ' found by search'),
+        h('ul', null, f.expanded.map(function (s) {
           return h('li', null, [h('code', null, stripPrefix(s.path) + ':' + s.start + (s.end > s.start ? '-' + s.end : '')), ' ', h('span', { class: 'q' }, s.quote)]);
         }))
       ]) : null,

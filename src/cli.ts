@@ -24,7 +24,7 @@ Usage:
   bumpscan scan <spec> [options]        e.g. express@4.21.2..5.1.0   pypi:requests@2.31.0..2.32.3
                                         or express / express@5.1.0 (from = the version this repo uses now)
   bumpscan render <report.json> [--out DIR]
-  bumpscan eval [cases.json] [--cases id,id] [--baselines b1,b2] [--out DIR] [--resume] [--reverify] [--force] [--dry-run]
+  bumpscan eval [cases.json] [--cases id,id] [--baselines b1,b2] [--out DIR] [--resume] [--reverify] [--force] [--dry-run] [--no-expand]
 
 add options:
   --repo DIR          where to install (default .); only packed into the context with --pack-repo
@@ -48,6 +48,7 @@ scan options:
   --dry-run           resolve, fetch and pack only; no API call
   --no-breakage       skip the "what breaks" call
   --no-behavior       skip the "new behavior" call
+  --no-expand         skip the deterministic search for more sites of each broken API (or BUMPSCAN_NO_EXPAND=1)
   --patch             also ask for a patch (checked with git apply in a temp copy)
   --typecheck         run tsc --noEmit on the patched temp copy
   --json              (report.json is always written)
@@ -80,6 +81,7 @@ async function cmdScan(argv: string[]): Promise<number> {
       'dry-run': { type: 'boolean', default: false },
       'no-breakage': { type: 'boolean', default: false },
       'no-behavior': { type: 'boolean', default: false },
+      'no-expand': { type: 'boolean', default: false },
       patch: { type: 'boolean', default: false },
       typecheck: { type: 'boolean', default: false },
       json: { type: 'boolean', default: false },
@@ -128,6 +130,7 @@ async function cmdScan(argv: string[]): Promise<number> {
     companionTypes: !values['no-types'],
     dryRun: values['dry-run'],
     calls: { breakage: !values['no-breakage'], behavior: !values['no-behavior'], patch: values.patch },
+    expand: !values['no-expand'],
     typecheck: values.typecheck,
     log,
   });
@@ -264,9 +267,11 @@ async function cmdEval(argv: string[]): Promise<number> {
       reverify: { type: 'boolean', default: false },
       'planted-only': { type: 'boolean', default: false },
       'no-planted': { type: 'boolean', default: false },
+      'no-expand': { type: 'boolean', default: false },
       'dry-run': { type: 'boolean', default: false },
     },
   });
+  if (values['no-expand']) process.env.BUMPSCAN_NO_EXPAND = '1';
   await runEval({
     casesFile: positionals[0],
     only: values.cases?.split(',').filter(Boolean),

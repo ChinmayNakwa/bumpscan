@@ -47,6 +47,15 @@ const testsRule = () =>
     ? ''
     : '- Test files, mocks, fixtures and snapshots that use the changed API are affected sites too; include them in more_sites.\n';
 
+/**
+ * Optional `symbols` rule: the exact API identifiers behind a break, used by the search pass (verify/expand.ts) to find
+ * every other call site. Off by default (BUMPSCAN_SYMBOLS_PROMPT=1 enables it) so existing recordings still replay.
+ */
+const symbolsRule = () =>
+  process.env.BUMPSCAN_SYMBOLS_PROMPT === '1'
+    ? '- symbols: the exact API identifiers whose change causes this break (e.g. "app.del", "req.param"), as they appear in the user\'s code; used to find every other call site.\n'
+    : '';
+
 /** Call A -> { summary, findings: BreakFinding[] } */
 export function breakageTask(t: TaskTarget): string {
   return `${head(t)}
@@ -59,7 +68,7 @@ Rules:
 ${testsRule()}- cause: one or more citations that prove the change, pointing into new/, old/, depold/, depnew/, dep/ or changelog/ (never repo/). Prefer showing both old and new when both exist.
 - old_vs_new: one or two sentences contrasting the old and new behavior.
 - fix: a concrete change to the user's code (show the replacement line), not generic advice.
-- Type-level breaks matter. When companion type definitions are present (flag "companion-types", e.g. @types/express and its @types dependencies), a repo call site that no longer typechecks against the new type definitions (changed parameter, return or handler types, removed or renamed type exports, stricter generics) is a break even if the runtime behavior is the same. Cite the .d.ts line in depnew/ (and the old one in depold/ when useful) as the cause, use change_kind "type", and make fix a type-correct replacement.
+${symbolsRule()}- Type-level breaks matter. When companion type definitions are present (flag "companion-types", e.g. @types/express and its @types dependencies), a repo call site that no longer typechecks against the new type definitions (changed parameter, return or handler types, removed or renamed type exports, stricter generics) is a break even if the runtime behavior is the same. Cite the .d.ts line in depnew/ (and the old one in depold/ when useful) as the cause, use change_kind "type", and make fix a type-correct replacement.
 - Include repo manifest/config files (package.json, tsconfig, bundler or lint config, pyproject.toml, requirements*.txt) when they need edits, e.g. peer or engine requirements, module settings.
 - Do not report breaks in code that does not use the changed API. If nothing breaks, return an empty findings list and say so in summary.
 summary: two or three sentences on the overall upgrade risk for this repo.`;

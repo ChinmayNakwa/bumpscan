@@ -134,13 +134,21 @@ export interface BreakFinding {
   user_site: Citation;
   /** every OTHER repo location affected by the same break (verified ones only after verification) */
   more_sites?: Citation[];
+  /** other uses of the same API found by the deterministic search pass (src/verify/expand.ts), not by the model */
+  expanded?: Citation[];
+  /** the exact API identifiers whose change causes the break (optional model output), e.g. "app.del" */
+  symbols?: string[];
   cause: Citation[];
   old_vs_new: string;
   fix: string;
 }
 
-/** user_site plus more_sites. */
-export const allSites = (f: Pick<BreakFinding, 'user_site' | 'more_sites'>): Citation[] => [f.user_site, ...(f.more_sites ?? [])];
+/** user_site plus more_sites (model) plus expanded (search pass). */
+export const allSites = (f: Pick<BreakFinding, 'user_site' | 'more_sites' | 'expanded'>): Citation[] => [
+  f.user_site,
+  ...(f.more_sites ?? []),
+  ...(f.expanded ?? []),
+];
 
 export type Capability =
   | 'network'

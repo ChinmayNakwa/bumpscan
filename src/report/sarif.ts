@@ -48,7 +48,7 @@ export function toSarif(report: Report): object {
       message: { text: `${f.title}. ${f.old_vs_new} Fix: ${f.fix}` },
       locations: allSites(f).map(location),
       relatedLocations: f.cause.map((x, i) => ({ id: i, ...location(x), message: { text: 'cause' } })),
-      properties: { status: c.status, confidence: f.confidence, upgrade: label, id: c.id },
+      properties: { status: c.status, confidence: f.confidence, upgrade: label, id: c.id, ...(f.expanded?.length ? { foundBySearch: f.expanded.length } : {}) },
     });
   }
   for (const c of report.behaviors) {

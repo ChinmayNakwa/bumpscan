@@ -141,6 +141,11 @@ export function formatTerminal(report: Report): string {
         const shown = more.slice(0, 5).map((s) => `${strip(s.path)}:${s.start}`).join(', ');
         out.push(pc.dim(wrap(`+${more.length} more site${more.length === 1 ? '' : 's'}: ${shown}${more.length > 5 ? ', ...' : ''}`, 6)));
       }
+      const found = f.expanded ?? [];
+      if (found.length) {
+        const shown = found.slice(0, 5).map((s) => `${strip(s.path)}:${s.start}`).join(', ');
+        out.push(pc.dim(wrap(`+${found.length} site${found.length === 1 ? '' : 's'} found by search: ${shown}${found.length > 5 ? ', ...' : ''}`, 6)));
+      }
       out.push(pc.dim(wrap(f.old_vs_new, 6, W)));
       out.push(wrap(`fix: ${f.fix.split('\n')[0]}`, 6).replace(/^( {6})fix:/, `$1${pc.green('fix:')}`));
       if (b.problems.length) out.push(pc.yellow(`      verifier: ${b.problems.join('; ')}`));
