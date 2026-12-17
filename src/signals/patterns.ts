@@ -53,7 +53,13 @@ export const RULES: Rule[] = [
     title: 'Reads CI/registry tokens from the environment',
     level: 'review',
     // Shai-Hulud harvests GITHUB_TOKEN / NPM_TOKEN / cloud keys
-    test: /(process\.env(\.|\s*\[\s*['"])|os\.environ(\.get\(|\s*\[)|os\.getenv\()\s*['"]?(GITHUB_TOKEN|NPM_TOKEN|NODE_AUTH_TOKEN|ACTIONS_RUNTIME_TOKEN|AWS_SECRET_ACCESS_KEY)\b/,
+    test: (l) =>
+      /(process\.env(\.|\s*\[\s*['"])|os\.environ(\.get\(|\s*\[)|os\.getenv\()\s*['"]?(GITHUB_TOKEN|NPM_TOKEN|NODE_AUTH_TOKEN|ACTIONS_RUNTIME_TOKEN|AWS_SECRET_ACCESS_KEY)\b/.test(l) ||
+      // const { GITHUB_TOKEN } = process.env
+      /\{[^}]*\b(GITHUB_TOKEN|NPM_TOKEN|NODE_AUTH_TOKEN|ACTIONS_RUNTIME_TOKEN|AWS_SECRET_ACCESS_KEY)\b[^}]*\}\s*=\s*process\.env\b/.test(l) ||
+      // whole-env dumps
+      /\b(JSON\.stringify|Object\.(entries|keys))\s*\(\s*process\.env\s*\)/.test(l) ||
+      (/\.\.\.\s*process\.env\b/.test(l) && /\b(fetch|https?\.request|axios|got|XMLHttpRequest|sendBeacon|\.post)\b|https?:\/\//.test(l)),
   },
   {
     id: 'npm-publish-api',
@@ -85,7 +91,7 @@ export const RULES: Rule[] = [
     title: 'Contains a regex for crypto wallet addresses (BTC/ETH/SOL)',
     level: 'review',
     // chalk/debug drainer swaps addresses it finds in responses
-    test: /0x\[(a-fA-F0-9|0-9a-fA-F)\]\{40\}|\[a-km-zA-HJ-NP-Z1-9\]\{2[5-9],|\[1-9A-HJ-NP-Za-km-z\]\{(32|43),|\bbc1\[/,
+    test: /0x\)?\??\[[0-9a-fA-F\\d-]+\]\{40\}|\[a-km-zA-HJ-NP-Z1-9\]\{2[5-9],|\[1-9A-HJ-NP-Za-km-z\]\{(32|43),|\bbc1\[/,
   },
   {
     id: 'exec-base64',

@@ -144,7 +144,7 @@ describe('osvSignals', () => {
     const s = await osvSignals({ ...base, fetchImpl: f });
     expect(s).toHaveLength(1);
     expect(s[0]).toMatchObject({ kind: 'osv-vuln-new', level: 'info', package: 'foo' });
-    expect(s[0].title).toBe('OSV advisory lookup unavailable (offline or error)');
+    expect(s[0].title).toBe('OSV lookup unavailable: advisories not checked (offline or error)');
   });
 
   it('HTTP error yields the unavailable signal', async () => {
@@ -167,5 +167,68 @@ describe('osvSignals', () => {
     const s = await osvSignals({ ...base, fetchImpl: mock({ 'foo@2.0.0': ['MAL-1'] }, {}, calls) });
     expect(s).toEqual([]);
     expect(calls).toHaveLength(0);
+  });
+
+  it('missing results entries emit one osv-incomplete info signal', async () => {
+    const f = (async (url: string | URL | Request) => {
+      if (String(url).endsWith('/querybatch')) return Response.json({ results: [{}] });
+      return new Response('nf', { status: 404 });
+    }) as unknown as typeof fetch;
+    const s = await osvSignals({ ...base, fetchImpl: f });
+    const inc = s.filter((x) => x.id === 'osv-incomplete');
+    expect(inc).toHaveLength(1);
+    expect(inc[0]).toMatchObject({ kind: 'osv-vuln-new', level: 'info', package: 'foo', version: '2.0.0' });
+    expect(inc[0].title).toBe('OSV lookup incomplete: 1 of 1 packages not checked');
+  });
+
+  it('pagination past MAX_PAGES is reported as incomplete', async () => {
+    const f = (async (url: string | URL | Request) => {
+      if (String(url).endsWith('/querybatch')) {
+        return Response.json({ results: [{ vulns: [{ id: 'GHSA-p' }], next_page_token: 't' }, {}] });
+      }
+      return new Response('nf', { status: 404 });
+    }) as unknown as typeof fetch;
+    const s = await osvSignals({ ...base, fetchImpl: f });
+    expect(s.filter((x) => x.id === 'osv-incomplete')).toHaveLength(1);
+  });
+
+  it('MAX_QUERIES truncation is reported as incomplete', async () => {
+    const added = Array.from({ length: 510 }, (_, i) => ({ name: `p${i}`, version: '1.0.0' }));
+    const s = await osvSignals({ ...base, added, fetchImpl: mock({}, {}) });
+    const inc = s.filter((x) => x.id === 'osv-incomplete');
+    expect(inc).toHaveLength(1);
+    expect(inc[0].title).toMatch(/truncated/);
+  });
+
+  it('a complete lookup emits no osv-incomplete', async () => {
+    expect(await osvSignals({ ...base, fetchImpl: mock({}, {}) })).toEqual([]);
+  });
+
+  it('total failure title is clear and stays info', async () => {
+    const f = (async () => {
+      throw new Error('offline');
+    }) as unknown as typeof fetch;
+    const s = await osvSignals({ ...base, fetchImpl: f });
+    expect(s).toHaveLength(1);
+    expect(s[0].level).toBe('info');
+    expect(s[0].title).toMatch(/^OSV lookup unavailable/);
+  });
+
+  it('same name at several versions classifies against the right old version', async () => {
+    // target foo 1->2, and foo also changed 2->3: GHSA-x affects 2.0.0 and 3.0.0 (still, vs 2.0.0), GHSA-y only 1.0.0 (fixed)
+    const s = await osvSignals({
+      ...base,
+      changed: [{ name: 'foo', from: '2.0.0', to: '3.0.0' }],
+      fetchImpl: mock(
+        { 'foo@1.0.0': ['GHSA-y'], 'foo@2.0.0': ['GHSA-x'], 'foo@3.0.0': ['GHSA-x'] },
+        { 'GHSA-x': { summary: 'x', database_specific: { severity: 'HIGH' } }, 'GHSA-y': { summary: 'y' } },
+      ),
+    });
+    const by = (id: string, v: string) => s.find((x) => x.id === id && x.version === v);
+    expect(by('GHSA-y', '1.0.0')?.kind).toBe('osv-vuln-fixed');
+    // 2.0.0 is new for the first pair (not in 1.0.0) -> review; 3.0.0 is still present vs 2.0.0 -> info
+    expect(by('GHSA-x', '2.0.0')).toMatchObject({ kind: 'osv-vuln-new', level: 'review' });
+    expect(by('GHSA-x', '3.0.0')).toMatchObject({ kind: 'osv-vuln-new', level: 'info' });
+    expect(by('GHSA-x', '3.0.0')?.title).toMatch(/still present/);
   });
 });

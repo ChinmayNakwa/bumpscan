@@ -15,7 +15,10 @@ async function readPj(dir?: string): Promise<Pj | undefined> {
   }
 }
 
-const norm = (s: unknown) => (typeof s === 'string' ? s.replace(/^\.\//, '').replace(/\.js$/, '') : s);
+const norm = (s: unknown) =>
+  typeof s === 'string'
+    ? s.replace(/^\.\//, '').replace(/\/+$/, '').replace(/\/index(\.c?js)?$/, '').replace(/\.js$/, '')
+    : s;
 
 /** Subpath keys of an exports field: a string or a conditions-only object is the "." entry. */
 function subpaths(exp: unknown): string[] {

@@ -157,6 +157,11 @@ describe('exports', () => {
   it('main changed and types removed', () => {
     expect(ids({ main: './a.js', types: 'a.d.ts' }, { main: 'b.js' })).toEqual(['main-changed', 'types-removed']);
     expect(ids({ main: './a.js' }, { main: 'a' })).toEqual([]);
+    expect(ids({ main: 'lib/' }, { main: 'lib/index.js' })).toEqual([]);
+    expect(ids({ main: 'lib' }, { main: 'lib/index.js' })).toEqual([]);
+    expect(ids({ main: './index' }, { main: 'index.js' })).toEqual([]);
+    expect(ids({ main: 'index.cjs' }, { main: 'index.mjs' })).toEqual(['main-changed']);
+    expect(ids({ main: 'lib/a.js' }, { main: 'lib/b.js' })).toEqual(['main-changed']);
   });
   it('types condition inside exports counts as types', () => {
     expect(ids({ typings: 'a.d.ts', main: 'a.js' }, { main: 'a.js', exports: { types: './a.d.ts', require: './a.js' } })).toEqual(['exports-added']);

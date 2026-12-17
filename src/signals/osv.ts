@@ -36,7 +36,11 @@ interface Detail {
 }
 
 // In-process cache (only for the real fetch; injected fetchImpl is never cached).
-const queryCache = new Map<string, string[][]>();
+interface BatchResult {
+  ids: string[][];
+  incomplete: Set<number>;
+}
+const queryCache = new Map<string, BatchResult>();
 const detailCache = new Map<string, Detail>();
 export function clearOsvCache(): void {
   queryCache.clear();
@@ -51,30 +55,25 @@ export async function osvSignals(input: OsvInput): Promise<Signal[]> {
   const doFetch = input.fetchImpl ?? fetch;
   const useCache = !input.fetchImpl;
 
-  const queries = buildQueries(input);
+  const { queries, dropped } = buildQueries(input);
   if (queries.length === 0) return [];
 
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), input.timeoutMs ?? 15_000);
   try {
-    const idsPerQuery = await queryBatch(doFetch, ctl.signal, ecosystem, queries, useCache);
+    const { ids: idsPerQuery, incomplete } = await queryBatch(doFetch, ctl.signal, ecosystem, queries, useCache);
 
-    // package -> sets of ids at old and new versions
-    const oldIds = new Map<string, Set<string>>();
-    const newIds = new Map<string, Map<string, string>>(); // pkg -> id -> version
-    const oldVersion = new Map<string, string>();
+    // name -> version -> ids (kept per version: one name can appear at several versions)
+    const oldIds = new Map<string, Map<string, Set<string>>>();
+    const newIds = new Map<string, Map<string, Set<string>>>();
     queries.forEach((q, i) => {
-      for (const id of idsPerQuery[i] ?? []) {
-        if (q.role === 'old') {
-          if (!oldIds.has(q.name)) oldIds.set(q.name, new Set());
-          oldIds.get(q.name)!.add(id);
-          oldVersion.set(q.name, q.version);
-        } else {
-          if (!newIds.has(q.name)) newIds.set(q.name, new Map());
-          newIds.get(q.name)!.set(id, q.version);
-        }
-      }
+      const m = q.role === 'old' ? oldIds : newIds;
+      if (!m.has(q.name)) m.set(q.name, new Map());
+      const byVer = m.get(q.name)!;
+      if (!byVer.has(q.version)) byVer.set(q.version, new Set());
+      for (const id of idsPerQuery[i] ?? []) byVer.get(q.version)!.add(id);
     });
+    const pairs = [target, ...input.changed].filter((p) => p.name && p.from && p.to);
 
     type Item = { pkg: string; version: string; id: string; cls: 'mal' | 'new' | 'still' | 'fixed' };
     const items: Item[] = [];
@@ -85,17 +84,20 @@ export async function osvSignals(input: OsvInput): Promise<Signal[]> {
       seen.add(k);
       items.push(it);
     };
-    for (const [pkg, ids] of newIds) {
-      for (const [id, version] of ids) {
-        if (id.startsWith('MAL-')) push({ pkg, version, id, cls: 'mal' });
-        else if (oldIds.get(pkg)?.has(id)) push({ pkg, version, id, cls: 'still' });
-        else push({ pkg, version, id, cls: 'new' });
+    for (const [pkg, byVer] of newIds) {
+      for (const [version, ids] of byVer) {
+        const olds = pairs.filter((p) => p.name === pkg && p.to === version);
+        for (const id of ids) {
+          if (id.startsWith('MAL-')) push({ pkg, version, id, cls: 'mal' });
+          else if (olds.some((p) => oldIds.get(pkg)?.get(p.from)?.has(id))) push({ pkg, version, id, cls: 'still' });
+          else push({ pkg, version, id, cls: 'new' });
+        }
       }
     }
-    for (const [pkg, ids] of oldIds) {
-      for (const id of ids) {
-        if (id.startsWith('MAL-') || newIds.get(pkg)?.has(id)) continue;
-        push({ pkg, version: oldVersion.get(pkg)!, id, cls: 'fixed' });
+    for (const p of pairs) {
+      for (const id of oldIds.get(p.name)?.get(p.from) ?? []) {
+        if (id.startsWith('MAL-') || newIds.get(p.name)?.get(p.to)?.has(id)) continue;
+        push({ pkg: p.name, version: p.from, id, cls: 'fixed' });
       }
     }
 
@@ -153,6 +155,24 @@ export async function osvSignals(input: OsvInput): Promise<Signal[]> {
         });
       }
     }
+    const missing = new Set<string>();
+    for (const i of incomplete) missing.add(queries[i].name);
+    for (const q of dropped) missing.add(q.name);
+    if (missing.size > 0) {
+      const total = new Set([...queries, ...dropped].map((q) => q.name)).size;
+      out.push({
+        kind: 'osv-vuln-new',
+        level: 'info',
+        package: target.name,
+        version: target.to,
+        id: 'osv-incomplete',
+        title:
+          dropped.length > 0 && incomplete.size === 0
+            ? `OSV lookup incomplete: results truncated (${missing.size} of ${total} packages not checked)`
+            : `OSV lookup incomplete: ${missing.size} of ${total} packages not checked`,
+        detail: 'OSV returned missing/partial results, pagination hit its cap, or the query list was truncated; absence of advisories is not confirmed for these packages.',
+      });
+    }
     return out;
   } catch {
     return [
@@ -161,7 +181,7 @@ export async function osvSignals(input: OsvInput): Promise<Signal[]> {
         level: 'info',
         package: target.name,
         version: target.to,
-        title: 'OSV advisory lookup unavailable (offline or error)',
+        title: 'OSV lookup unavailable: advisories not checked (offline or error)',
       },
     ];
   } finally {
@@ -169,7 +189,7 @@ export async function osvSignals(input: OsvInput): Promise<Signal[]> {
   }
 }
 
-function buildQueries(input: OsvInput): Q[] {
+function buildQueries(input: OsvInput): { queries: Q[]; dropped: Q[] } {
   const out: Q[] = [];
   const seen = new Set<string>();
   const add = (name: string, version: string, role: 'old' | 'new') => {
@@ -187,7 +207,7 @@ function buildQueries(input: OsvInput): Q[] {
     add(c.name, c.to, 'new');
   }
   for (const a of input.added) add(a.name, a.version, 'new');
-  return out.slice(0, MAX_QUERIES);
+  return { queries: out.slice(0, MAX_QUERIES), dropped: out.slice(MAX_QUERIES) };
 }
 
 async function queryBatch(
@@ -196,13 +216,14 @@ async function queryBatch(
   ecosystem: string,
   queries: Q[],
   useCache: boolean,
-): Promise<string[][]> {
+): Promise<BatchResult> {
   const key = JSON.stringify([ecosystem, queries.map((q) => [q.name, q.version])]);
   if (useCache) {
     const hit = queryCache.get(key);
     if (hit) return hit;
   }
   const ids: string[][] = queries.map(() => []);
+  const incomplete = new Set<number>();
   let pending = queries.map((_, i) => ({ i, token: undefined as string | undefined }));
   for (let page = 0; page < MAX_PAGES && pending.length > 0; page++) {
     const body = {
@@ -226,14 +247,19 @@ async function queryBatch(
     const next: typeof pending = [];
     pending.forEach(({ i }, j) => {
       const r = results[j];
-      if (!r) return;
+      if (!r) {
+        incomplete.add(i);
+        return;
+      }
       for (const v of r.vulns ?? []) if (v?.id) ids[i].push(v.id);
       if (r.next_page_token) next.push({ i, token: r.next_page_token });
     });
     pending = next;
   }
-  if (useCache) queryCache.set(key, ids);
-  return ids;
+  for (const { i } of pending) incomplete.add(i); // still had a next page after MAX_PAGES
+  const result = { ids, incomplete };
+  if (useCache) queryCache.set(key, result);
+  return result;
 }
 
 async function fetchDetails(
