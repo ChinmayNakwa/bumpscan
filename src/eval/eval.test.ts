@@ -165,3 +165,45 @@ describe('more_sites in eval', () => {
     expect(breakCites(rep)).toHaveLength(3);
   });
 });
+
+import { splitPredicted } from './manifest.js';
+import { rescoreSystem } from './rescore.js';
+
+describe('prediction manifest filter', () => {
+  it('splits manifests and lockfiles from predictions like gold', () => {
+    expect(splitPredicted(['package.json', 'src/a.ts', 'pkg/package.json', 'yarn.lock'])).toEqual({
+      kept: ['src/a.ts'],
+      excluded: ['package.json', 'pkg/package.json', 'yarn.lock'],
+    });
+    expect(splitPredicted(['pyproject.toml', 'requirements-dev.txt', 'a.py'], 'pypi').kept).toEqual(['a.py']);
+  });
+
+  it('rescoreSystem drops manifest files and cites, counts them, and is idempotent', () => {
+    const raw = {
+      predicted: ['package.json', 'src/a.ts'],
+      cites: [
+        { path: 'package.json', start: 5, end: 5 },
+        { path: 'src/a.ts', start: 10, end: 10 },
+      ],
+    };
+    const hunks = { 'src/a.ts': [{ start: 10, end: 10, removed: false }] } as never;
+    const r = rescoreSystem(raw, ['src/a.ts'], hunks);
+    expect(r.prf.precision).toBe(1);
+    expect(r.manifestFindings).toBe(1);
+    expect(r.manifestCites).toBe(1);
+    expect(r.hunk?.precision).toBe(1);
+    const again = rescoreSystem(r, ['src/a.ts'], hunks);
+    expect(again.manifestFindings).toBe(1);
+    expect(again.prf).toEqual(r.prf);
+  });
+
+  it('shows manifest findings in results.md', () => {
+    const sys = rescoreSystem({ predicted: ['package.json'], cites: [] }, [], {});
+    const md = renderMarkdown({
+      generatedAt: '', planted: [],
+      cases: [{ id: 'x', repo: 'a/b', pr: 1, pkg: 'p', gold: [], goldAll: 0, tokens: 0, latencyMs: 0, behaviorHigh: 0, systems: { bumpscan: sys } }],
+    });
+    expect(md).toContain('manifest findings');
+    expect(md).toContain('| 1/-/- |');
+  });
+});

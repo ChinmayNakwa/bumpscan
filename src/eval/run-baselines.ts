@@ -1,6 +1,6 @@
 import { runB1, runB2, type BaselineInput } from './baselines.js';
-import { scoreHunks, type Hunk } from './hunks.js';
-import { prf } from './metrics.js';
+import { type Hunk } from './hunks.js';
+import { rescoreSystem } from './rescore.js';
 import type { SystemResult } from './render.js';
 
 export async function runBaselinesFor(
@@ -17,9 +17,9 @@ export async function runBaselinesFor(
     try {
       log(`  baseline ${n}`);
       const r = await fn(input);
-      out[n] = { predicted: r.predicted, prf: prf(r.predicted, gold), cites: r.cites, hunk: scoreHunks(r.cites, hunks), tokens: r.tokens, latencyMs: r.latencyMs, notes: r.notes };
+      out[n] = rescoreSystem({ predicted: r.predicted, cites: r.cites, tokens: r.tokens, latencyMs: r.latencyMs, notes: r.notes }, gold, hunks, input.eco);
     } catch (e) {
-      out[n] = { predicted: [], prf: prf([], gold), cites: [], hunk: scoreHunks([], hunks), error: (e as Error).message.split('\n')[0] };
+      out[n] = { ...rescoreSystem({ predicted: [], cites: [] }, gold, hunks, input.eco), error: (e as Error).message.split('\n')[0] };
     }
   }
   return out;

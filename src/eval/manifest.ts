@@ -108,3 +108,14 @@ export function goldFiles(files: string[], subdir?: string, eco: 'npm' | 'pypi' 
   }
   return [...out].sort();
 }
+
+/**
+ * Splits predicted repo-relative paths (already relative to the scanned dir, like gold) into kept
+ * ones and excluded manifest/lockfile/doc paths, using exactly the gold exclusion filter.
+ */
+export function splitPredicted(paths: string[], eco: 'npm' | 'pypi' = 'npm'): { kept: string[]; excluded: string[] } {
+  const kept: string[] = [];
+  const excluded: string[] = [];
+  for (const p of paths) (isGoldFile(p, eco) ? kept : excluded).push(p);
+  return { kept, excluded };
+}

@@ -3,8 +3,8 @@ import path from 'node:path';
 import { runBaselinesFor } from './run-baselines.js';
 import { fetchPr } from './github.js';
 import { concreteVersion, findVersionChange, goldFiles } from './manifest.js';
-import { goldHunks, scoreHunks } from './hunks.js';
-import { prf } from './metrics.js';
+import { goldHunks } from './hunks.js';
+import { rescoreSystem } from './rescore.js';
 import { installedVersion, remoteInstalledVersion } from './lockfile.js';
 import { typesPackageName } from '../resolve/companion.js';
 import { runPlanted } from './planted.js';
@@ -209,7 +209,7 @@ async function runCase(c: EvalCase, baselines: string[], outDir: string, log: (m
   await fs.writeFile(path.join(caseDir, 'report.html'), await renderHtml(report));
   const cites = breakCites(report);
   const systems: CaseResult['systems'] = {
-    bumpscan: { predicted: verified, prf: prf(verified, gold), prfWeak: prf(weak, gold), cites, hunk: scoreHunks(cites, hunks), tokens: report.context.totalTokens, latencyMs },
+    bumpscan: rescoreSystem({ predicted: verified, cites, tokens: report.context.totalTokens, latencyMs }, gold, hunks, c.eco, weak),
   };
   let bl: CaseResult['systems'] = {};
   if (!dryRun) {
@@ -217,7 +217,7 @@ async function runCase(c: EvalCase, baselines: string[], outDir: string, log: (m
     const todo: string[] = [];
     for (const n of baselines) {
       const sr = resume ? await readJson<CaseResult['systems'][string]>(path.join(caseDir, `${n}.json`)) : undefined;
-      if (sr && !sr.error) reuse[n] = sr;
+      if (sr && !sr.error) reuse[n] = rescoreSystem(sr, gold, hunks, c.eco); // rescored from raw predictions, never from stored scores
       else todo.push(n);
     }
     bl = { ...reuse, ...(todo.length ? await runBaselinesFor(todo, { caseId: c.id, eco: c.eco, pkg: c.pkg, from, to, repoDir }, gold, hunks, log) : {}) };
