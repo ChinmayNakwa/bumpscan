@@ -117,6 +117,30 @@ describe('verifyBehaviors', () => {
     expect(r.finding.reachable_from).toHaveLength(0);
     expect(r.problems.length).toBeGreaterThan(0);
   });
+  describe('gyp actions', () => {
+    const gypCtx = (gyp: string, manifest = '{\n  "gypfile": true\n}') =>
+      ({ ...ctx, files: [...ctx.files.filter((f) => f.path !== 'meta/manifest-diff.json'), mk('lib-new', 'new/fast-hash/binding.gyp', gyp), mk('meta', 'meta/manifest-diff.json', manifest)] }) as PackedContext;
+    const g = "{\n  'targets': [{\n    \"actions\": [{\n      \"action_name\": \"pre\",\n      \"action\": [\"node\", \"scripts/prebuild.js\"]\n    }]\n  }]\n}";
+    const ev = (start: number, quote: string) => ({ path: 'new/fast-hash/binding.gyp', start, end: start, quote });
+    it('accepts gyp actions tokens for install-hook', () => {
+      const [r] = verifyBehaviors([beh({ capability: 'install-hook', evidence: [ev(3, '"actions": [{')], flow: [], reachable_from: [] })], gypCtx(g));
+      expect(r.status).toBe('verified');
+    });
+    it('accepts <!( command expansion', () => {
+      const c = gypCtx("{\n  'x': '<!(node gen.js)'\n}");
+      const [r] = verifyBehaviors([beh({ capability: 'install-hook', evidence: [ev(2, "'x': '<!(node gen.js)'")], flow: [], reachable_from: [] })], c);
+      expect(r.status).toBe('verified');
+    });
+    it('stays strict for unrelated gyp lines and other capabilities', () => {
+      const c = gypCtx("{\n  'target_name': 'x'\n}");
+      expect(verifyBehaviors([beh({ capability: 'install-hook', evidence: [ev(2, "'target_name': 'x'")], flow: [], reachable_from: [] })], c)[0].status).toBe('weak');
+      expect(verifyBehaviors([beh({ capability: 'network', evidence: [ev(3, '"actions": [{')], flow: [], reachable_from: [] })], gypCtx(g))[0].status).toBe('weak');
+    });
+    it('accepts gypfile in manifest diff', () => {
+      const [r] = verifyBehaviors([beh({ capability: 'install-hook', evidence: [{ path: 'meta/manifest-diff.json', start: 2, end: 2, quote: '"gypfile": true' }], flow: [], reachable_from: [] })], gypCtx(g));
+      expect(r.status).toBe('verified');
+    });
+  });
   it('install-hook via manifest diff', () => {
     const [r] = verifyBehaviors(
       [beh({ capability: 'install-hook', evidence: [{ path: 'meta/manifest-diff.json', start: 3, end: 3, quote: '"postinstall": "node setup.js"' }], flow: [], reachable_from: [] })],

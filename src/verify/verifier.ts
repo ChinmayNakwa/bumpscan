@@ -38,6 +38,22 @@ const CAPABILITY_RE: Partial<Record<Capability, RegExp>> = {
   'native-build': /\bgyp\b|node-gyp|\bactions\b|\bbinding\b|\.node\b|\bcmake\b|prebuild|ext_modules|\bExtension\s*\(/i,
 };
 
+/** node-gyp runs binding.gyp actions at install time, so these tokens count inside a .gyp file. */
+const GYP_TOKEN_RE = /"actions?"|'actions?'|"inputs"|"outputs"|<!\(|<!@\(/;
+const GYP_PATH_RE = /(^|\/)binding\.gyp$|\.gypi?$/;
+const MANIFEST_GYP_RE = /gypfile|binding\.gyp/;
+
+/** Extra capability evidence: gyp actions in a .gyp file, or gypfile/binding.gyp in the manifest diff. */
+function gypEvidence(cap: Capability, cites: { cit: Citation; file: PackedFile }[], ix: Index): boolean {
+  if (cap !== 'install-hook' && cap !== 'native-build') return false;
+  return cites.some(({ cit, file }) => {
+    const t = linesOf(ix, file).slice(cit.start - 1, cit.end).join('\n');
+    if (GYP_PATH_RE.test(file.path)) return GYP_TOKEN_RE.test(t);
+    if (file.path === 'meta/manifest-diff.json') return MANIFEST_GYP_RE.test(t);
+    return false;
+  });
+}
+
 const CONFIG_RE =
   /(^|\/)(package\.json|tsconfig[^/]*\.json|pyproject\.toml|setup\.cfg|setup\.py|requirements[^/]*\.txt|[^/]*rc(\.[a-z]+)?|[^/]*\.config\.[a-z]+|\.[a-z]+rc)$/i;
 
@@ -265,7 +281,7 @@ export function verifyBehaviors(raw: BehaviorFinding[], ctx: PackedContext): Che
       .map(({ cit, file }) => linesOf(ix, file).slice(cit.start - 1, cit.end).join('\n'))
       .join('\n');
     const re = CAPABILITY_RE[f.capability];
-    if (re && !re.test(text)) {
+    if (re && !re.test(text) && !gypEvidence(f.capability, evidence, ix)) {
       problems.push(`cited lines contain no ${f.capability} token`);
       return { id, status: 'weak' as const, problems, finding };
     }
