@@ -4,3 +4,4 @@ out/
 .bumpscan/
 .env
 .claude/
+bumpscan-out/

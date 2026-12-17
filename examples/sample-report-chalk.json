@@ -1,0 +1,404 @@
+{
+  "tool": {
+    "name": "bumpscan",
+    "version": "0.1.0"
+  },
+  "createdAt": "2026-12-17T13:41:59.621Z",
+  "target": {
+    "eco": "npm",
+    "name": "chalk",
+    "from": "4.1.2",
+    "to": "6.0.1"
+  },
+  "repo": {
+    "name": "projectnessie__nessie-ui",
+    "files": 110
+  },
+  "deps": {
+    "added": [],
+    "removed": [
+      {
+        "name": "ansi-styles",
+        "version": "4.3.0"
+      },
+      {
+        "name": "color-convert",
+        "version": "2.0.1"
+      },
+      {
+        "name": "color-name",
+        "version": "1.1.4"
+      },
+      {
+        "name": "has-flag",
+        "version": "4.0.0"
+      },
+      {
+        "name": "supports-color",
+        "version": "7.2.0"
+      }
+    ],
+    "changed": [],
+    "flags": []
+  },
+  "context": {
+    "totalTokens": 129989,
+    "tokensBySection": {
+      "lib-old": 6979,
+      "lib-new": 13853,
+      "dep-changed-old": 0,
+      "dep-changed-new": 0,
+      "dep-new": 0,
+      "changelog": 0,
+      "meta": 413,
+      "repo": 108744
+    },
+    "files": 127,
+    "excluded": [
+      {
+        "path": "repo/gradle/wrapper/gradle-wrapper.jar",
+        "reason": "binary",
+        "tokens": 0
+      },
+      {
+        "path": "repo/public/MaterialIcons-Regular.ttf",
+        "reason": "binary",
+        "tokens": 0
+      },
+      {
+        "path": "repo/public/bootstrap.min.css",
+        "reason": "minified",
+        "tokens": 44310
+      },
+      {
+        "path": "repo/public/branchIcon.svg",
+        "reason": "binary",
+        "tokens": 0
+      },
+      {
+        "path": "repo/public/delta.png",
+        "reason": "binary",
+        "tokens": 0
+      },
+      {
+        "path": "repo/public/favicon.ico",
+        "reason": "binary",
+        "tokens": 0
+      },
+      {
+        "path": "repo/public/iceberg.png",
+        "reason": "binary",
+        "tokens": 0
+      },
+      {
+        "path": "repo/public/logo.svg",
+        "reason": "binary",
+        "tokens": 0
+      },
+      {
+        "path": "repo/public/logo192.png",
+        "reason": "binary",
+        "tokens": 0
+      },
+      {
+        "path": "repo/public/logo512.png",
+        "reason": "binary",
+        "tokens": 0
+      },
+      {
+        "path": "repo/public/spinner.gif",
+        "reason": "binary",
+        "tokens": 0
+      }
+    ],
+    "requests": 2
+  },
+  "calls": [
+    {
+      "label": "breakage",
+      "model": "subq-savant-1.4",
+      "effort": "high",
+      "inputTokens": 138950,
+      "cachedTokens": 0,
+      "outputTokens": 4971,
+      "reasoningTokens": 4458,
+      "latencyMs": 1,
+      "fromRecording": true
+    },
+    {
+      "label": "behavior",
+      "model": "subq-savant-1.4",
+      "effort": "high",
+      "inputTokens": 138831,
+      "cachedTokens": 137728,
+      "outputTokens": 4111,
+      "reasoningTokens": 3647,
+      "latencyMs": 0,
+      "fromRecording": true
+    }
+  ],
+  "summary": {
+    "breakage": "The upgrade is high risk for this repo: chalk 6 is ESM-only while every chalk consumer here is a CommonJS build/config script. The Node engine bump to >=22 is satisfied by the repo's Node 26 CI, but the require-based imports must be converted before merge.",
+    "behavior": "This upgrade moves chalk to an ESM-only package requiring Node >=22 and inlines the previously external ansi-styles and supports-color code. No install hooks, native builds, network access, filesystem access, child processes, or eval appear in the new package. The only capability worth noting is the vendored supports-color code reading process.env and process.argv at import time to decide terminal color support, which is the same detection functionality the old chalk obtained from its supports-color dependency."
+  },
+  "breaks": [
+    {
+      "id": "B1",
+      "status": "verified",
+      "problems": [],
+      "finding": {
+        "title": "CommonJS require of chalk no longer works (ESM-only)",
+        "severity": "high",
+        "confidence": 0.96,
+        "change_kind": "module-format",
+        "user_site": {
+          "path": "repo/scripts/build.js",
+          "start": 33,
+          "end": 33,
+          "quote": "const chalk = require(\"chalk\");"
+        },
+        "more_sites": [
+          {
+            "path": "repo/config/build-utils.js",
+            "start": 21,
+            "end": 21,
+            "quote": "const chalk = require(\"chalk\");"
+          },
+          {
+            "path": "repo/config/getHttpsConfig.js",
+            "start": 21,
+            "end": 21,
+            "quote": "const chalk = require(\"chalk\");"
+          },
+          {
+            "path": "repo/config/modules.js",
+            "start": 21,
+            "end": 21,
+            "quote": "const chalk = require(\"chalk\");"
+          },
+          {
+            "path": "repo/scripts/start.js",
+            "start": 32,
+            "end": 32,
+            "quote": "const chalk = require(\"chalk\");"
+          }
+        ],
+        "cause": [
+          {
+            "path": "new/chalk/package.json",
+            "start": 8,
+            "end": 8,
+            "quote": "\"type\": \"module\","
+          },
+          {
+            "path": "new/chalk/source/index.js",
+            "start": 262,
+            "end": 262,
+            "quote": "export default chalk;"
+          },
+          {
+            "path": "old/chalk/source/index.js",
+            "start": 229,
+            "end": 229,
+            "quote": "module.exports = chalk;"
+          }
+        ],
+        "old_vs_new": "Chalk 4.1.2 is CommonJS (`module.exports = chalk`), so `require(\"chalk\")` returns the chalk function with its color/style methods. Chalk 6.0.1 is ESM-only (`\"type\": \"module\"`, `export default chalk`), so CommonJS `require` either fails with ERR_REQUIRE_ESM on older Node or returns a module namespace object without `red`, `yellow`, etc.",
+        "fix": "Convert these build/config scripts to ESM and use `import chalk from \"chalk\";`, or keep CommonJS and load it asynchronously, e.g. inside an async function use `const chalk = (await import(\"chalk\")).default;`."
+      }
+    }
+  ],
+  "behaviors": [
+    {
+      "id": "H1",
+      "status": "weak",
+      "problems": [
+        "cited lines contain no env token"
+      ],
+      "finding": {
+        "title": "Vendored supports-color inspects environment variables and CLI flags at import time",
+        "severity": "low",
+        "confidence": 0.5,
+        "capability": "env",
+        "package": "chalk@6.0.1",
+        "summary": "chalk 6 ships supports-color inside the package. When imported, it reads process.env values such as FORCE_COLOR, TERM and CI, plus process.argv flags, to select a color level. This is terminal-capability detection carried over from the supports-color dependency that chalk 4 used, not data collection or exfiltration, but it is now code inside chalk itself.",
+        "evidence": [
+          {
+            "path": "new/chalk/source/vendor/supports-color/index.js",
+            "start": 14,
+            "end": 14,
+            "quote": "const {env} = process;"
+          },
+          {
+            "path": "new/chalk/source/vendor/supports-color/index.js",
+            "start": 7,
+            "end": 11,
+            "quote": "function hasFlag(flag, argv = globalThis.Deno ? globalThis.Deno.args : process.argv) {"
+          },
+          {
+            "path": "new/chalk/source/vendor/supports-color/index.js",
+            "start": 17,
+            "end": 31,
+            "quote": "hasFlag('no-color')"
+          }
+        ],
+        "flow": [],
+        "reachable_from": [],
+        "in_changelog": false,
+        "changelog_quote": null
+      }
+    }
+  ],
+  "verdict": {
+    "level": "REVIEW",
+    "reasons": [
+      "H1: unverified behavior finding needs a manual look: Vendored supports-color inspects environment variables and CLI flags at import time",
+      "B1: likely break at repo/scripts/build.js:33: CommonJS require of chalk no longer works (ESM-only)"
+    ]
+  },
+  "snippets": {
+    "repo/scripts/build.js:33-33": {
+      "path": "repo/scripts/build.js",
+      "start": 29,
+      "lines": [
+        "// Ensure environment variables are read.",
+        "require(\"../config/env\");",
+        "",
+        "const path = require(\"path\");",
+        "const chalk = require(\"chalk\");",
+        "const fs = require(\"fs-extra\");",
+        "const bfj = require(\"bfj\");",
+        "const webpack = require(\"webpack\");",
+        "const configFactory = require(\"../config/webpack.config\");"
+      ],
+      "highlight": [
+        33,
+        33
+      ]
+    },
+    "new/chalk/package.json:8-8": {
+      "path": "new/chalk/package.json",
+      "start": 4,
+      "lines": [
+        "\t\"description\": \"Terminal string styling done right\",",
+        "\t\"license\": \"MIT\",",
+        "\t\"repository\": \"chalk/chalk\",",
+        "\t\"funding\": \"https://github.com/chalk/chalk?sponsor=1\",",
+        "\t\"type\": \"module\",",
+        "\t\"exports\": {",
+        "\t\t\"types\": \"./source/index.d.ts\",",
+        "\t\t\"default\": \"./source/index.js\"",
+        "\t},"
+      ],
+      "highlight": [
+        8,
+        8
+      ]
+    },
+    "new/chalk/source/index.js:262-262": {
+      "path": "new/chalk/source/index.js",
+      "start": 258,
+      "lines": [
+        "\tstdoutColor as supportsColor,",
+        "\tstderrColor as supportsColorStderr,",
+        "};",
+        "",
+        "export default chalk;"
+      ],
+      "highlight": [
+        262,
+        262
+      ]
+    },
+    "old/chalk/source/index.js:229-229": {
+      "path": "old/chalk/source/index.js",
+      "start": 225,
+      "lines": [
+        "chalk.supportsColor = stdoutColor;",
+        "chalk.stderr = Chalk({level: stderrColor ? stderrColor.level : 0}); // eslint-disable-line new-cap",
+        "chalk.stderr.supportsColor = stderrColor;",
+        "",
+        "module.exports = chalk;"
+      ],
+      "highlight": [
+        229,
+        229
+      ]
+    },
+    "new/chalk/source/vendor/supports-color/index.js:14-14": {
+      "path": "new/chalk/source/vendor/supports-color/index.js",
+      "start": 10,
+      "lines": [
+        "\tconst terminatorPosition = argv.indexOf('--');",
+        "\treturn position !== -1 && (terminatorPosition === -1 || position < terminatorPosition);",
+        "}",
+        "",
+        "const {env} = process;",
+        "",
+        "let flagForceColor;",
+        "if (",
+        "\thasFlag('no-color')"
+      ],
+      "highlight": [
+        14,
+        14
+      ]
+    },
+    "new/chalk/source/vendor/supports-color/index.js:7-11": {
+      "path": "new/chalk/source/vendor/supports-color/index.js",
+      "start": 3,
+      "lines": [
+        "import tty from 'node:tty';",
+        "",
+        "// From: https://github.com/sindresorhus/has-flag/blob/main/index.js",
+        "/// function hasFlag(flag, argv = globalThis.Deno?.args ?? process.argv) {",
+        "function hasFlag(flag, argv = globalThis.Deno ? globalThis.Deno.args : process.argv) {",
+        "\tconst prefix = flag.startsWith('-') ? '' : (flag.length === 1 ? '-' : '--');",
+        "\tconst position = argv.indexOf(prefix + flag);",
+        "\tconst terminatorPosition = argv.indexOf('--');",
+        "\treturn position !== -1 && (terminatorPosition === -1 || position < terminatorPosition);",
+        "}",
+        "",
+        "const {env} = process;",
+        ""
+      ],
+      "highlight": [
+        7,
+        11
+      ]
+    },
+    "new/chalk/source/vendor/supports-color/index.js:17-31": {
+      "path": "new/chalk/source/vendor/supports-color/index.js",
+      "start": 13,
+      "lines": [
+        "",
+        "const {env} = process;",
+        "",
+        "let flagForceColor;",
+        "if (",
+        "\thasFlag('no-color')",
+        "\t|| hasFlag('no-colors')",
+        "\t|| hasFlag('color=false')",
+        "\t|| hasFlag('color=never')",
+        ") {",
+        "\tflagForceColor = 0;",
+        "} else if (",
+        "\thasFlag('color')",
+        "\t|| hasFlag('colors')",
+        "\t|| hasFlag('color=true')",
+        "\t|| hasFlag('color=always')",
+        ") {",
+        "\tflagForceColor = 1;",
+        "}",
+        "",
+        "// Whether `FORCE_COLOR` names a level. Shared with the exact-level check below so that the two cannot disagree on what counts as numeric.",
+        "function hasNumericForceColor() {",
+        "\treturn /^\\d+$/.test(env.FORCE_COLOR);"
+      ],
+      "highlight": [
+        17,
+        31
+      ]
+    }
+  }
+}

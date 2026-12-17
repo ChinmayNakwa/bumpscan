@@ -21,6 +21,10 @@
     "demo:ui": "tsx src/cli.ts render examples/sample-report.json --out out/sample"
   },
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OWNER/bumpscan.git"
+  },
   "dependencies": {
     "fflate": "^0.8.4",
     "ignore": "^7.0.18",

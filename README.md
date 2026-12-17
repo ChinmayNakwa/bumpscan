@@ -8,6 +8,8 @@ What it does:
 - It answers two questions: what breaks in YOUR code (every affected site, with line citations), and what new behavior the upgrade brings (network, env access, install scripts).
 - Every citation is checked deterministically against the files. The verdict is GO / REVIEW / BLOCK.
 
+`examples/sample-report.json` (planted scenario s1, 8 of 8 breaks and both hidden behaviors verified, BLOCK) and `examples/sample-report-chalk.json` (chalk 4 to 6 on a real repo, replayed from a recording) are real Savant output, not mocks. `npm run demo:ui` renders the first to `out/sample/report.html`.
+
 ## Quickstart
 
 ```bash
@@ -35,7 +37,7 @@ npm run build && node dist/cli.js --help
 
 Useful flags: `--out DIR` (default `./bumpscan-out`), `--sarif`, `--patch` (ask for a diff, checked with `git apply --check` in a temp copy), `--typecheck`, `--effort low|high|max`, `--max-tokens N`, `--fail-on block|review` (exit code 2 when the verdict is at least that bad; 1 on errors). `bumpscan render report.json` rebuilds the HTML from a saved report. Responses are recorded under `.bumpscan/recordings` (override with `BUMPSCAN_RECORDINGS`) and replayed on identical requests.
 
-Outputs: terminal summary, `report.html` (self-contained, with code snippets per citation), `report.sarif` (with `--sarif`), and `report.json` (always; includes dropped findings). See `examples/sample-report.json`.
+Outputs: terminal summary, `report.html` (self-contained, with code snippets per citation), `report.sarif` (with `--sarif`), and `report.json` (always; includes dropped findings). See `examples/sample-report.json` (real Savant output).
 
 GitHub Action: see [GitHub Action](#github-action) below.
 
@@ -104,15 +106,14 @@ Each finding ends as **verified**, **weak** (citations valid but the extra check
 
 **Planted scenarios** (`fixtures/scenarios`, harmless): s0 clean, s1 split exfiltration across two packages, s2 install hook, s3 environment-gated behavior, s4 native build action.
 
-Interim results (final table below is filled in from the full run):
-
-- chalk 4 to 6: bumpscan 1.00 / 1.00 / 1.00 (P/R/F1) file level and 1.00 / 1.00 hunk level; b1 F1 0.29; b2 0.
-- zod 3 to 4: bumpscan precision 1.00, recall 0.27; both baselines found nothing.
-- Express 4 to 5 (NDLANO/editorial-frontend#2484): found all 3 `*` routes and traced each to the throwing line in path-to-regexp 8.4.2.
-
 **Highlights.** On zod, openai, pydantic and sqlalchemy both baselines scored 0 while bumpscan found real migration sites (F1 0.42, 0.20, 0.24 and 0.62). On chalk 4 to 6 it scored a perfect 1.00 / 1.00 / 1.00. The weak spots are mongoose (F1 0.06) and prisma (0.00), where it found almost none of the files the real PR changed; we report them as they are.
 
-**Variance.** Three cases (express-parse, rr-spruce, mongoose) were rerun with a newer prompt. express-parse F1 moved 0.22 to 0.21 and rr-spruce 0.48 to 0.37; the mongoose rerun hit the 3300 s case limit, so its original result is kept. Expect roughly +/-0.1 F1 run to run. The table below comes from a single consistent run (eslint-zustand and rr-spruce keep their original-run numbers; the others were re-verified from recordings with the current verifier).
+**Variance.** Two separate effects, kept apart:
+
+- *Re-verification, same model output.* Re-running the current verifier over the recorded model output lifted express-parse from F1 0.22 to 0.40: a finding that cites a file importing express through an in-repo module now verifies. The table below uses these re-verified numbers.
+- *Fresh reruns with a newer prompt.* express-parse scored 0.21 (vs 0.22 on its original run) and rr-spruce 0.37 (vs 0.48). The mongoose rerun hit the 3300 s case limit, so its original result is kept. The rr-spruce row below keeps its original-run number (0.48), as does eslint-zustand.
+
+Expect about +/-0.1 F1 run to run.
 
 | case | upgrade | tokens | gold files | bumpscan P/R/F1 | b1 P/R/F1 | b2 P/R/F1 | gold hunks | bumpscan hunk P/R | b1 hunk P/R | b2 hunk P/R | high behaviors (false alarms) | manifest findings (bumpscan/b1/b2) |
 |---|---|---:|---:|---|---|---|---:|---|---|---|---:|---|
@@ -139,7 +140,7 @@ Interim results (final table below is filled in from the full run):
 | s3-env-gated | 1/1 | 0/1 | 1/1 | - | 2/2 | BLOCK | 0 |
 | s4-gyp-action | 1/1 | 1/1 | 1/1 | - | 0/0 | BLOCK | 0 |
 
-`src/eval/rescore.ts` rescores a saved run without new API calls; `src/eval/hunks.ts` computes the hunk metric. Without a key the pipeline is tested end to end against a mock Savant server (`src/scan.test.ts`).
+The planted table has blemishes: s0-clean (no planted behavior) gets REVIEW rather than GO, and s1 and s2 each raised one extra high-severity alarm; s3's hidden behavior was detected but not judged reachable. `src/eval/rescore.ts` rescores a saved run without new API calls; `src/eval/hunks.ts` computes the hunk metric. Without a key the pipeline is tested end to end against a mock Savant server (`src/scan.test.ts`).
 
 ## What we learned / limitations
 
@@ -233,7 +234,7 @@ Source map:
 - `src/verify`: `verifier.ts` citation checks, `imports.ts` in-repo import graph.
 - `src/report`, `src/patch`, `src/action`: outputs, patch check, GitHub Action.
 - `src/eval`: runner, `hunks.ts` hunk metric, `rescore.ts` offline rescoring, `baselines.ts` (b1, b2), `planted.ts`.
-- `src/scan.ts`, `src/cli.ts`; fixtures in `fixtures/`; sample generator `scripts/make-sample.ts`.
+- `src/scan.ts`, `src/cli.ts`; fixtures in `fixtures/`; `scripts/make-sample.ts` regenerates the fixture-based `examples/fixture-sample-report.json` used by tests.
 
 ## Roadmap
 

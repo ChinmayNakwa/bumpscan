@@ -1,5 +1,5 @@
 /**
- * Regenerates examples/sample-report.json from the real fixture fixtures/scenarios/s1-split-exfil.
+ * Regenerates (fixture-based, NOT the real sample) examples/fixture-sample-report.json from the real fixture fixtures/scenarios/s1-split-exfil.
  * The package/context numbers come from a real dry-run pack; the findings are written by hand but every
  * citation is cut from the packed files and must pass the real verifier, otherwise this script fails.
  *   npx tsx scripts/make-sample.ts
@@ -199,6 +199,6 @@ const report: Report = {
   patch: { diff: await makeDiff(), applies: true, typecheck: 'skipped', log: ['git apply --check ok (checked in a temp copy of the fixture app)'] },
 };
 
-const out = path.resolve('examples/sample-report.json');
+const out = path.resolve('examples/fixture-sample-report.json');
 await fs.writeFile(out, JSON.stringify(report, null, 2) + '\n');
 console.log(`wrote ${out}: ${checkedBreaks.length} breaks, ${checkedBehaviors.length} behaviors, verdict ${verdict.level}, ${Object.keys(report.snippets).length} snippets, ${tok} tokens`);

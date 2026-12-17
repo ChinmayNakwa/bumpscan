@@ -5,7 +5,7 @@ import { renderHtml } from './html.js';
 import { toSarif } from './sarif.js';
 import { formatTerminal } from './terminal.js';
 
-const sample = (): Report => JSON.parse(readFileSync('examples/sample-report.json', 'utf8'));
+const sample = (): Report => JSON.parse(readFileSync('examples/fixture-sample-report.json', 'utf8'));
 const strip = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, '');
 
 describe('renderHtml', () => {
