@@ -3,6 +3,8 @@ import type { UpgradeSpec } from '../resolve/spec.js';
 import type { Signal } from './types.js';
 import { cooldownSignals } from './cooldown.js';
 import { exportsSignals } from './exports.js';
+import { osvSignals } from './osv.js';
+import { patternSignals } from './patterns.js';
 
 export type { Signal, SignalKind, SignalLevel } from './types.js';
 
@@ -51,11 +53,37 @@ export type SignalProducer = (ctx: SignalContext) => Promise<Signal[]>;
  *   import { osvSignals } from './osv.js';  ->  osvSignals,
  *   import { patternSignals } from './patterns.js';  ->  patternSignals,
  */
-export const PRODUCERS: SignalProducer[] = [
-  cooldownSignals,
-  exportsSignals,
-  /* osvSignals, patternSignals register here */
-];
+/** OSV advisories (MAL-* malware, new / fixed vulnerabilities) for the target and every changed or added dependency. */
+export const osvProducer: SignalProducer = (ctx) =>
+  osvSignals({
+    eco: ctx.target.eco,
+    target: { name: ctx.target.name, from: ctx.target.from, to: ctx.target.to },
+    changed: ctx.changed.map((c) => ({ name: c.name, from: c.oldVersion, to: c.newVersion })),
+    added: ctx.added.map((a) => ({ name: a.name, version: a.version })),
+  });
+
+/** Max dependency packages the pattern scan reads (the target is always scanned). */
+const MAX_PATTERN_DEPS = 60;
+
+/**
+ * Newly introduced supply-chain code patterns in the target AND in changed / added dependencies
+ * (the Sept 2025 chalk/debug and Shai-Hulud releases mostly reached users as transitive deps).
+ * Path prefixes match the packer's paths, so evidence lines up with the report.
+ */
+export const patternProducer: SignalProducer = async (ctx) => {
+  const jobs: Parameters<typeof patternSignals>[0][] = [];
+  if (ctx.newDir) jobs.push({ pkg: ctx.target.name, version: ctx.target.to, oldDir: ctx.oldDir, newDir: ctx.newDir, pathPrefix: `new/${ctx.target.name}/` });
+  const deps = [
+    ...ctx.changed.filter((c) => c.newDir).map((c) => ({ pkg: c.name, version: c.newVersion, oldDir: c.oldDir, newDir: c.newDir!, pathPrefix: `depnew/${c.name}@${c.newVersion}/` })),
+    ...ctx.added.filter((a) => a.dir).map((a) => ({ pkg: a.name, version: a.version, oldDir: undefined, newDir: a.dir!, pathPrefix: `depnew/${a.name}@${a.version}/` })),
+  ];
+  jobs.push(...deps.slice(0, MAX_PATTERN_DEPS));
+  const out: Signal[] = [];
+  for (const j of jobs) out.push(...(await patternSignals(j)));
+  return out;
+};
+
+export const PRODUCERS: SignalProducer[] = [cooldownSignals, exportsSignals, osvProducer, patternProducer];
 
 /** Runs all producers concurrently; a producer that fails is logged as a warning and never fails the scan. */
 export async function collectSignals(ctx: SignalContext, producers: SignalProducer[] = PRODUCERS): Promise<Signal[]> {

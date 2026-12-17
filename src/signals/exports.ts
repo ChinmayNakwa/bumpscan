@@ -79,11 +79,11 @@ export function diffManifests(oldPj: Pj, newPj: Pj): { id: string; title: string
   return out;
 }
 
-/** Review signal per entry-point change between the old and new package.json of the target and of changed deps. */
+/** Per entry-point change: review for the target (your code imports it), info for transitive deps. Compares the old and new package.json of the target and of changed deps. */
 export async function exportsSignals(ctx: SignalContext): Promise<Signal[]> {
   const pairs = [
-    { name: ctx.target.name, version: ctx.target.to, oldDir: ctx.oldDir, newDir: ctx.newDir },
-    ...ctx.changed.map((c) => ({ name: c.name, version: c.newVersion, oldDir: c.oldDir, newDir: c.newDir })),
+    { name: ctx.target.name, version: ctx.target.to, oldDir: ctx.oldDir, newDir: ctx.newDir, isTarget: true },
+    ...ctx.changed.map((c) => ({ name: c.name, version: c.newVersion, oldDir: c.oldDir, newDir: c.newDir, isTarget: false })),
   ];
   const out: Signal[] = [];
   for (const p of pairs) {
@@ -91,7 +91,7 @@ export async function exportsSignals(ctx: SignalContext): Promise<Signal[]> {
     const [o, n] = await Promise.all([readPj(p.oldDir), readPj(p.newDir)]);
     if (!o || !n) continue;
     for (const c of diffManifests(o, n))
-      out.push({ kind: 'exports-changed', level: 'review', package: p.name, version: p.version, title: c.title, id: c.id });
+      out.push({ kind: 'exports-changed', level: p.isTarget ? 'review' : 'info', package: p.name, version: p.version, title: c.title, id: c.id });
   }
   return out;
 }
