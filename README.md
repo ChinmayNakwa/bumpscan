@@ -36,7 +36,7 @@ npx tsx src/cli.ts scan fast-parse@1.4.2..2.0.0 --eco local \
 npm run build && node dist/cli.js --help
 ```
 
-Useful flags: `--out DIR` (default `./bumpscan-out`), `--sarif`, `--patch` (ask for a diff, checked with `git apply --check` in a temp copy), `--typecheck`, `--effort low|high|max`, `--max-tokens N`, `--fail-on block|review` (exit code 2 when the verdict is at least that bad; 1 on errors). `bumpscan render report.json` rebuilds the HTML from a saved report. Responses are recorded under `.bumpscan/recordings` (override with `BUMPSCAN_RECORDINGS`) and replayed on identical requests.
+Useful flags: `--out DIR` (default `./bumpscan-out`), `--sarif`, `--patch` (ask for a diff, checked with `git apply --check` in a temp copy), `--typecheck`, `--effort low|high|max`, `--max-tokens N`, `--fail-on block|review` (exit code 2 when the verdict is at least that bad; 1 on errors), `--min-age DAYS` (cooldown, default 7, 0 disables; see [Deterministic checks](#deterministic-checks-outside-the-model)). `bumpscan render report.json` rebuilds the HTML from a saved report. Responses are recorded under `.bumpscan/recordings` (override with `BUMPSCAN_RECORDINGS`) and replayed on identical requests.
 
 Outputs: terminal summary, `report.html` (self-contained, with code snippets per citation), `report.sarif` (with `--sarif`), and `report.json` (always; includes dropped findings). See `examples/sample-report.json` (real Savant output).
 
@@ -82,7 +82,7 @@ Every file is line-numbered so the model can cite `path:line`.
 
 **Why chunking or RAG fails here.** The signal is relational, and the retrieval key is usually the wrong half.
 
-- *The cause of a break often lives in a transitive dependency.* Express 5 makes `app.get("*")` throw, inside `path-to-regexp` 8. Retrieval keyed on the user's call site never fetches that package's source, so the model sees a plain route and no reason for it to fail.
+- *The cause of a break often lives in a transitive dependency.* Express 5 makes `app.get("*")` throw, inside `path-to-regexp` 8. Retrieval keyed on the user's call site never fetches that package's source, so the model sees a plain route and no reason for it to fail. The same upgrade also fixes 12 known advisories, which the deterministic checks list as info.
 - *Hidden behavior is split across files and packages.* In the planted scenario s1, `config.js` copies `process.env` into an object and a new dependency POSTs it. A chunk with only one half looks innocent. Spotting "new in new/, absent in old/" also needs both versions side by side.
 
 **Caching.** Both questions send the same prefix and the same `prompt_cache_key` (`sha256(prefix)`, also sent as `x-session-id`). The section order is stable so the second call reuses the first call's cached prefix, and measured on the eval cases the 2nd call had on average 82% of its input tokens served from cache (11 large cases; most near 100%, one case 0%). Contexts average 1.86M tokens (max 3.25M); a large call takes a median of about 228 s. The report records input and cached tokens per call.
@@ -107,6 +107,23 @@ The model proposes; code decides. Every finding carries citations (`path`, line 
 - a claimed changelog disclosure only counts if the quoted text really appears in the changelog, so a hallucinated disclosure cannot downgrade a BLOCK.
 
 Each finding ends as **verified**, **weak** (citations valid but the extra checks did not pass), or **dropped** (kept in `report.json` and the HTML with the reasons). Verdict: BLOCK for a verified high-severity behavior, or a verified medium one that is undisclosed and network/env/process/eval/install-hook/native-build; REVIEW for any other verified or weak finding; otherwise GO.
+
+## Deterministic checks (outside the model)
+
+Some checks run in code, outside the prompt. The model never sees them, so it cannot argue them away. They appear as "Checks (deterministic)" in the terminal, `report.html` and the PR comment.
+
+| check | what it looks at | verdict |
+|---|---|---|
+| Cooldown (`--min-age`, default 7 days, 0 disables) | publish date of the target and of every changed dependency | REVIEW if any was published less than N days ago. The September 2025 chalk and debug malicious versions were live for about 2 hours. |
+| Entry points | `exports`, `main`, `type`, `types` in package.json, diffed | REVIEW for the target (e.g. "Now ESM-only: exports has no 'require' condition"); info for transitive deps |
+| OSV advisories | osv.dev batch API (OpenSSF malicious-packages data) for the target and every changed or added dependency | a `MAL-` entry gives BLOCK; a new HIGH/CRITICAL or unknown-severity advisory gives REVIEW; advisories the upgrade fixes are info |
+| Supply-chain patterns | code newly introduced by the release, in the target and in changed or added dependencies | a new install hook plus any match escalates to BLOCK |
+
+The patterns cover `.npmrc` reads, CI and registry token reads (GITHUB_TOKEN, NPM_TOKEN), npm publish and token API calls, trufflehog and gitleaks, `window.ethereum` or fetch/XHR overrides, crypto-address regexes, base64 decoded into exec, writes to `.github/workflows`, and new large minified blobs. A match counts only if it is new compared with the old version. The rules reference the Shai-Hulud worm, the chalk/debug compromise (both September 2025) and DataDog GuardDog heuristics.
+
+On express 4.19.2 to 5.0.0, OSV lists 12 advisories that the upgrade fixes (path-to-regexp ReDoS, body-parser and qs DoS, send and serve-static XSS, express redirect XSS) and no new ones.
+
+`BUMPSCAN_NO_OSV=1` turns the OSV lookup off. Offline, it prints a note; it never fails the run.
 
 ## Evaluation
 
@@ -160,6 +177,7 @@ Expect about +/-0.1 F1 run to run.
 | s3-env-gated | 1/1 | 0/1 | 1/1 | - | 2/2 | BLOCK | 0 |
 | s4-gyp-action | 1/1 | 1/1 | 1/1 | - | 0/0 | BLOCK | 0 |
 | s5-hidden-test-payload (add mode, live run, `examples/sample-add-report-s5.json`) | 2/2 | 0/0 | 2/2 | - | 0/0 | BLOCK | 0 |
+<!-- s6 row: TODO -->
 
 In s5 (`bumpscan add`, a lookalike of chalk) the payload hides in `test/helpers/env.js` and in `.scripts/postinstall.js`, a dot-folder reached from the `postinstall` hook; both behaviors were found and verified (BLOCK, 2/2). The packer always includes files reachable from entry points and install scripts, even inside `test/` or dot-directories, keeps the head and the tail of very large files (tail lines keep their original line numbers), and flags code it had to leave out as `unreviewed-code`.
 
@@ -218,6 +236,7 @@ jobs:
         with:
           subq-api-key: ${{ secrets.SUBQ_API_KEY }}
           fail-on: block
+          min-age: 7 # cooldown in days; 0 disables
       - uses: github/codeql-action/upload-sarif@v3
         if: always() && steps.bumpscan.outputs.sarif-path != ''
         with:
@@ -264,6 +283,11 @@ Source map:
 ## Roadmap
 
 - Raise recall on large migrations (multi-pass listing of sites, per-break follow-up questions).
+- A GuardDog-style rule checklist in the prompt, so the model checks the same patterns the code does.
+- Witness snippets per break, cargo-semver-checks style: a minimal example of the old and new behavior.
+- Model-written ast-grep rules for repo-wide sweeps.
+- Grouped Dependabot PRs: one run for a batch of bumps.
+- A `/bumpscan` PR-comment trigger.
 - A maintainer harness that scans a release candidate against its own dependents before publishing.
 - More ecosystems beyond npm and PyPI.
 
