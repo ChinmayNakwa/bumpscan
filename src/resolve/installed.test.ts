@@ -92,3 +92,14 @@ describe('installedVersion pypi', () => {
     expect([...m]).toEqual([['pytest', '8'], ['ruff', ''], ['mkdocs', '>=1']]);
   });
 });
+
+describe('parsePyprojectDeps array tables', () => {
+  it('does not read [[tool.poetry.source]] keys as dependencies', () => {
+    const m = parsePyprojectDeps('[tool.poetry.dependencies]\nrequests = "^2"\n[[tool.poetry.source]]\nname = "foo"\nurl = "https://x"\npriority = "primary"\n');
+    expect([...m]).toEqual([['requests', '^2']]);
+  });
+  it('does not read [[tool.mypy.overrides]] after dependency-groups', () => {
+    const m = parsePyprojectDeps('[dependency-groups]\ndev = ["pytest"]\n[[tool.mypy.overrides]]\nmodule = ["foo.*"]\n');
+    expect([...m]).toEqual([['pytest', '']]);
+  });
+});

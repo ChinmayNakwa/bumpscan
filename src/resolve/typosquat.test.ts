@@ -30,3 +30,17 @@ describe('typosquatOf', () => {
     expect(typosquatOf('pypi', 'bumpscan')).toBeUndefined();
   });
 });
+
+describe('typosquatOf scoped and short names', () => {
+  it('does not fuzzy-match the bare part of scoped names', () => {
+    expect(typosquatOf('npm', '@babel/core')).toBeUndefined();
+    expect(typosquatOf('npm', '@testing-library/react')).toBeUndefined();
+    expect(typosquatOf('npm', '@someorg/corz')).toBeUndefined();
+  });
+  it('catches scope lookalikes of popular scoped names', () => {
+    expect(typosquatOf('npm', '@bable/core')).toBe('@babel/core');
+  });
+  it('does not flag short edit-distance-1 names', () => {
+    expect(typosquatOf('npm', 'just')).toBeUndefined();
+  });
+});

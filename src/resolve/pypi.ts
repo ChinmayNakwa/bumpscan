@@ -1,5 +1,6 @@
 import type { PkgFlags, ResolvedPkg, Tree } from '../types.js';
 import { fetchJson, run } from '../util/run.js';
+import { comparePep440, isPypiPrerelease } from './previous.js';
 import { normalizePypiName } from './spec.js';
 
 const PYPI = process.env.BUMPSCAN_PYPI ?? 'https://pypi.org/pypi';
@@ -33,7 +34,65 @@ export async function resolvePypiVersion(name: string, spec: string): Promise<st
   if (spec !== 'latest' && /^[0-9][\w.!+-]*$/.test(spec)) return spec;
   const doc = await fetchJson(`${PYPI}/${encodeURIComponent(name)}/json`);
   if (spec === 'latest') return doc.info.version;
-  throw new Error(`PyPI versions must be exact (got "${spec}")`);
+  const test = specifierTest(spec);
+  if (!test) throw new Error(`PyPI versions must be exact or a version specifier (got "${spec}")`);
+  const releases: Record<string, any[]> = doc.releases ?? {};
+  const ok = Object.keys(releases)
+    .filter((v) => {
+      const files = releases[v] ?? [];
+      return files.length > 0 && !files.every((f) => f.yanked) && !isPypiPrerelease(v) && !Number.isNaN(comparePep440(v, v)) && test(v);
+    })
+    .sort((a, b) => comparePep440(b, a));
+  if (!ok.length) throw new Error(`No non-yanked, non-prerelease release of ${name} satisfies "${spec}"`);
+  return ok[0];
+}
+
+const nextRelease = (v: string, idx: number): string => {
+  const parts = v.split('.').map((x) => parseInt(x, 10) || 0);
+  while (parts.length <= idx) parts.push(0);
+  const out = parts.slice(0, idx + 1);
+  out[idx] += 1;
+  return out.join('.');
+};
+
+/** Predicate for a PEP 440 specifier set (or poetry ^ / ~), or undefined when it cannot be parsed. */
+function specifierTest(spec: string): ((v: string) => boolean) | undefined {
+  const clauses = spec.split(',').map((c) => c.trim()).filter(Boolean);
+  if (!clauses.length) return undefined;
+  const tests: ((v: string) => boolean)[] = [];
+  for (const c of clauses) {
+    const m = /^(===|==|!=|~=|>=|<=|>|<|\^|~)?\s*v?([0-9][\w.!+*-]*)$/.exec(c);
+    if (!m) return undefined;
+    const op = m[1] ?? '==';
+    const ver = m[2];
+    const cmp = (v: string) => comparePep440(v, ver.replace(/\.\*$/, ''));
+    const base = ver.replace(/\.\*$/, '').split('.');
+    const wild = ver.endsWith('.*');
+    const prefix = (v: string) => {
+      const vp = v.split('.');
+      return base.every((x, i) => parseInt(vp[i] ?? '0', 10) === parseInt(x, 10));
+    };
+    if (op === '==' || op === '===') tests.push(wild ? prefix : (v) => cmp(v) === 0);
+    else if (op === '!=') tests.push(wild ? (v) => !prefix(v) : (v) => cmp(v) !== 0);
+    else if (op === '>=') tests.push((v) => cmp(v) >= 0);
+    else if (op === '<=') tests.push((v) => cmp(v) <= 0);
+    else if (op === '>') tests.push((v) => cmp(v) > 0);
+    else if (op === '<') tests.push((v) => cmp(v) < 0);
+    else if (op === '~=') {
+      if (base.length < 2) return undefined;
+      const upper = nextRelease(ver, base.length - 2);
+      tests.push((v) => cmp(v) >= 0 && comparePep440(v, upper) < 0);
+    } else if (op === '^') {
+      const nz = base.findIndex((x) => parseInt(x, 10) !== 0);
+      const idx = nz === -1 ? base.length - 1 : nz;
+      const upper = nextRelease(ver, idx);
+      tests.push((v) => cmp(v) >= 0 && comparePep440(v, upper) < 0);
+    } else if (op === '~') {
+      const upper = nextRelease(ver, base.length > 1 ? 1 : 0);
+      tests.push((v) => cmp(v) >= 0 && comparePep440(v, upper) < 0);
+    }
+  }
+  return (v) => tests.every((t) => t(v));
 }
 
 /** Earliest file upload time of name==version, or undefined if unknown. */

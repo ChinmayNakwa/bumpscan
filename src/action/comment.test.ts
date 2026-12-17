@@ -78,3 +78,23 @@ describe('main helpers', () => {
     expect(parsePackagesInput(undefined)).toEqual({ upgrades: [], adds: [] });
   });
 });
+
+describe('comment escaping of signal titles', () => {
+  it('neutralises images, html, links and mentions', () => {
+    const r = JSON.parse(JSON.stringify(sample)) as Report;
+    r.signals = [{ level: 'high', package: 'p', title: '![x](https://attacker/beacon) <img src=x> [a](b) @octocat `c`' } as any];
+    const body = buildComment([{ report: r, name: 'p' } as any], opts);
+    expect(body).not.toContain('![x]');
+    expect(body).not.toContain('<img');
+    expect(body).not.toContain('[a]');
+    expect(body).not.toContain('@octocat');
+    expect(body).toContain('\\!\\[x\\]');
+  });
+  it('leaves backticks in trusted break titles intact', () => {
+    const r = JSON.parse(JSON.stringify(sample)) as Report;
+    r.breaks[0].finding.title = '`app.del` removed';
+    const body = buildComment([{ report: r, name: 'p' } as any], opts);
+    expect(body).toContain('| `app.del` removed |');
+    expect(body).not.toContain('\\`app.del');
+  });
+});

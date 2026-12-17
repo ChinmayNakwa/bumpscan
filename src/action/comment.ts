@@ -22,7 +22,16 @@ export interface PackageOutcome {
   name: string;
 }
 
-const cell = (s: string) => s.replace(/\r?\n/g, ' ').replace(/\|/g, '\\|').trim();
+const cell = (s: string) =>
+  s
+    .replace(/\r?\n/g, ' ')
+    .replace(/\|/g, '\\|')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/@(?=[A-Za-z0-9])/g, '@\u200d')
+    .trim();
+/** For third-party text (advisory summaries): also neutralise images, links and code spans. */
+const untrusted = (s: string) => cell(s.replace(/[\\[\]!`]/g, (c) => '\\' + c));
 const code = (s: string) => '`' + s.replace(/`/g, "'").replace(/\|/g, '\\|') + '`';
 const stripRepo = (p: string) => p.replace(/^repo\//, '');
 
@@ -56,7 +65,7 @@ function signalRows(r: Report): string[] {
   if (!sigs.length) return [];
   const rows = sigs.slice(0, MAX_SIGNAL_ROWS).map((s) => {
     const ref = s.id ? ` (${s.url && /^https?:\/\//.test(s.url) ? `[${code(s.id)}](${s.url})` : code(s.id)})` : '';
-    return `- **${s.level}** ${code(`${s.package}${s.version ? '@' + s.version : ''}`)} ${cell(s.title)}${ref}`;
+    return `- **${s.level}** ${code(`${s.package}${s.version ? '@' + s.version : ''}`)} ${untrusted(s.title)}${ref}`;
   });
   if (sigs.length > MAX_SIGNAL_ROWS) rows.push(`- +${sigs.length - MAX_SIGNAL_ROWS} more`);
   return [`**Checks (deterministic) (${sigs.length})**`, '', ...rows, ''];

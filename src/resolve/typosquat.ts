@@ -23,6 +23,14 @@ google-api-python-client google-auth protobuf grpcio werkzeug itsdangerous sphin
 notebook numba sympy networkx statsmodels xgboost lightgbm joblib regex tabulate toml tomli simplejson ujson orjson
 python-dotenv coverage mock docker kubernetes pexpect psutil decorator wrapt cachetools`.split(/\s+/);
 
+const NPM_SCOPED = `@babel/core @babel/preset-env @babel/cli @babel/runtime @testing-library/react @testing-library/jest-dom
+@testing-library/dom @testing-library/user-event @angular/core @angular/cli @angular/common @nestjs/core @nestjs/common
+@aws-sdk/client-s3 @mui/material @emotion/react @emotion/styled @reduxjs/toolkit @vue/cli @vue/compiler-sfc @sentry/node
+@sentry/browser @octokit/rest @octokit/core @actions/core @actions/github @typescript-eslint/parser @storybook/react
+@tanstack/react-query @prisma/client @nuxt/kit @svelte/kit @sveltejs/kit @playwright/test @vitejs/plugin-react @rollup/plugin-node-resolve`.split(/\s+/);
+const SCOPED = new Set(NPM_SCOPED);
+const SCOPES = new Set(NPM_SCOPED.map((x) => x.slice(0, x.indexOf('/'))));
+
 const SETS: Record<string, Set<string>> = { npm: new Set(NPM_TOP), pypi: new Set(PYPI_TOP) };
 
 /** Optimal-string-alignment (restricted Damerau-Levenshtein) distance. */
@@ -50,6 +58,20 @@ export function typosquatOf(eco: Ecosystem, name: string): string | undefined {
   let n = name.toLowerCase();
   if (eco === 'pypi') n = n.replace(/[_.]+/g, '-');
   if (set.has(n) || n.startsWith('@types/')) return undefined;
+  if (eco !== 'pypi' && SCOPED.has(n)) return undefined;
+  if (n.startsWith('@')) {
+    // scoped names are compared only against popular scoped names, never against unscoped ones
+    const scope = n.slice(0, n.indexOf('/'));
+    const rest = n.slice(n.indexOf('/') + 1);
+    if (SCOPES.has(scope)) return undefined;
+    for (const top of SCOPED) {
+      const ts = top.slice(0, top.indexOf('/'));
+      if (top.slice(top.indexOf('/') + 1) === rest && ts.length >= 5 && damerau(scope, ts) === 1) return top;
+    }
+    // scope dropped from the name: @evil/lodash imitates lodash
+    const b = n.slice(n.indexOf('/') + 1);
+    return set.has(b) ? b : undefined;
+  }
   const bare = n.startsWith('@') ? n.slice(n.indexOf('/') + 1) : n;
   // scope dropped from the name: @evil/lodash imitates lodash
   if (bare !== n && set.has(bare)) return bare;
@@ -68,7 +90,7 @@ export function typosquatOf(eco: Ecosystem, name: string): string | undefined {
       if (f === topBare && f !== n && topBare.length >= 3) return top; // affix added: lodash-js
       if (sepless(f) === sepless(top)) return top; // hyphen/underscore swapped, missing or added
       const dist = damerau(f, top);
-      if (dist === 1 && top.length >= 4) return top;
+      if (dist === 1 && top.length >= 4 && (f.length >= 5 || sepless(f) !== f || f !== bare)) return top;
       if (dist === 2 && top.length >= 8 && f.length >= 8) return top;
     }
   }

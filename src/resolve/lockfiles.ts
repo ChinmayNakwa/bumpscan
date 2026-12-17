@@ -128,7 +128,7 @@ function readArray(text: string, from: number): { items: string[]; end: number }
 export function parsePyprojectDeps(text: string | undefined): Map<string, string> {
   const out = new Map<string, string>();
   if (!text) return out;
-  const parts = text.split(/^\[([^\]\n]+)\]\s*$/m); // [pre, name1, body1, name2, body2, ...]
+  const parts = text.split(/^\[(\[?)([^\]\n]+)\]\]?\s*$/m); // [pre, dbl1, name1, body1, ...]; dbl = '[' for [[array tables]]
   const addReqs = (items: string[]) => {
     for (const s of items) {
       const d = parseRequirementString(s);
@@ -144,9 +144,10 @@ export function parsePyprojectDeps(text: string | undefined): Map<string, string
       if (!only || m[1] === only) addReqs(items.filter((x) => typeof x === 'string'));
     }
   };
-  for (let i = 1; i < parts.length; i += 2) {
-    const section = parts[i].trim();
-    const body = parts[i + 1] ?? '';
+  for (let i = 1; i < parts.length; i += 3) {
+    if (parts[i]) continue; // [[array.of.tables]] ends the previous section and is never a dependency section
+    const section = parts[i + 1].trim();
+    const body = parts[i + 2] ?? '';
     if (section === 'project') arrays(body, 'dependencies');
     else if (section === 'project.optional-dependencies' || section === 'dependency-groups') arrays(body);
     else if (/^tool\.poetry\.(group\.[^.]+\.)?(dev-)?dependencies$/.test(section)) {
