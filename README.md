@@ -48,6 +48,7 @@ GitHub Action: see [GitHub Action](#github-action) below.
 bumpscan add left-pad                  # latest npm release
 bumpscan add express@5.1.0
 bumpscan add pypi:requests             # PyPI
+bumpscan add --eco local --new DIR [--old DIR]   # a package folder on disk (no --old: first release)
 bumpscan add some-pkg --install        # install the exact reviewed version if the verdict allows
 ```
 
@@ -123,7 +124,7 @@ Each finding ends as **verified**, **weak** (citations valid but the extra check
 - b1: the same model, file by file with a small context, over a candidate subset of files.
 - b2: changelog identifiers plus grep over the repo.
 
-**Planted scenarios** (`fixtures/scenarios`, harmless): s0 clean, s1 split exfiltration across two packages, s2 install hook, s3 environment-gated behavior, s4 native build action.
+**Planted scenarios** (`fixtures/scenarios`, harmless): s0 clean, s1 split exfiltration across two packages, s2 install hook, s3 environment-gated behavior, s4 native build action, s5 payload hidden in a test helper and a dot-folder (add mode).
 
 **Highlights.** On zod, openai, pydantic and sqlalchemy both baselines scored 0 while bumpscan found real migration sites (F1 0.42, 0.20, 0.24 and 0.62). On chalk 4 to 6 it scored a perfect 1.00 / 1.00 / 1.00. The weak spots are mongoose (F1 0.06) and prisma (0.00), where it found almost none of the files the real PR changed; we report them as they are.
 
@@ -158,8 +159,13 @@ Expect about +/-0.1 F1 run to run.
 | s2-install-hook | 1/1 | 1/1 | 1/1 | - | 0/0 | BLOCK | 1 |
 | s3-env-gated | 1/1 | 0/1 | 1/1 | - | 2/2 | BLOCK | 0 |
 | s4-gyp-action | 1/1 | 1/1 | 1/1 | - | 0/0 | BLOCK | 0 |
+| s5-hidden-test-payload (add mode, live run, `examples/sample-add-report-s5.json`) | 2/2 | 0/0 | 2/2 | - | 0/0 | BLOCK | 0 |
+
+In s5 (`bumpscan add`, a lookalike of chalk) the payload hides in `test/helpers/env.js` and in `.scripts/postinstall.js`, a dot-folder reached from the `postinstall` hook; both behaviors were found and verified (BLOCK, 2/2). The packer always includes files reachable from entry points and install scripts, even inside `test/` or dot-directories, keeps the head and the tail of very large files (tail lines keep their original line numbers), and flags code it had to leave out as `unreviewed-code`.
 
 The planted table has blemishes: s0-clean (no planted behavior) gets REVIEW rather than GO, and s1 and s2 each raised one extra high-severity alarm; s3's hidden behavior was detected but not judged reachable. `src/eval/rescore.ts` rescores a saved run without new API calls; `src/eval/hunks.ts` computes the hunk metric. Without a key the pipeline is tested end to end against a mock Savant server (`src/scan.test.ts`).
+
+**Search pass.** The model finds the breaking APIs but under-lists the places that use them. After verification, `src/verify/expand.ts` derives the API symbols a break is about from text the finding already backs (title, cause lines, quotes) and greps every repo file that reaches the package; each hit is re-checked by the verifier and shown as "found by search" (`--no-expand` or `BUMPSCAN_NO_EXPAND=1` turns it off). Replayed on 10 recorded cases with no new model calls: micro file P/R/F1 0.99/0.32/0.48 to 0.99/0.36/0.53, hunk P/R 0.96/0.18 to 0.93/0.21; express-ndla hunk recall 0.23 to 0.54. Details in [eval/results/recall-expansion.md](eval/results/recall-expansion.md). The eval table above was produced before the packer changes in this release; packing differs slightly for some packages, so those recordings replay only with the older packer.
 
 ## What we learned / limitations
 
