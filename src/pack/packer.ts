@@ -310,6 +310,10 @@ export interface LibRead {
   skipDir: { rel: string; tokens: number }[];
   /** risky files that did not fit under MAX_RISKY_KEPT */
   riskyOverflow: number;
+  /** reachable files that cannot be shown (binary extension, NUL bytes, too large) */
+  unseen: { rel: string; tokens: number }[];
+  /** source files in nested node_modules / __pycache__ inside the package (not packed) */
+  bundled: number;
 }
 
 const SCAN_EXT = new Set([...SOURCE_EXT, '.sh', '.bash', '.zsh', '.ps1', '.bat', '.cmd']);
@@ -390,6 +394,12 @@ async function readLibFile(abs: string): Promise<FileRead> {
  */
 export async function readLibDirEx(dir: string, eco: Ecosystem = 'npm'): Promise<LibRead> {
   const all = await walk(dir, (n) => n === 'node_modules' || n === '__pycache__');
+  const nested = await walk(dir, () => false);
+  const bundled = nested.filter((rel) => {
+    const segs = rel.split('/');
+    if (segs.slice(0, -1).includes('node_modules')) return SOURCE_EXT.has(path.posix.extname(rel).toLowerCase());
+    return segs.slice(0, -1).includes('__pycache__') && rel.endsWith('.pyc');
+  }).length;
   const reach = await computeReachable(dir, eco, all);
   const cls = new Map(all.map((rel) => [rel, libClass(rel)] as const));
   const isReach = (rel: string) => reach.has(rel) && !isBinaryExt(rel);
@@ -397,9 +407,22 @@ export async function readLibDirEx(dir: string, eco: Ecosystem = 'npm'): Promise
   const kept = dedupeBuilds(keepList, reach);
 
   const files = new Map<string, LibFile>();
+  const unseen: LibRead['unseen'] = [];
+  const unseenTokens = async (rel: string) => {
+    try {
+      return Math.ceil((await fs.stat(path.join(dir, rel))).size / 3.6);
+    } catch {
+      return 0;
+    }
+  };
+  // reachable files that can execute but are never shown (binary extension)
+  for (const rel of all) if (reach.has(rel) && isBinaryExt(rel)) unseen.push({ rel, tokens: await unseenTokens(rel) });
   for (const rel of kept) {
     const r = await readLibFile(path.join(dir, rel));
-    if ('skip' in r) continue;
+    if ('skip' in r) {
+      if (reach.has(rel)) unseen.push({ rel, tokens: await unseenTokens(rel) });
+      continue;
+    }
     const c = cls.get(rel)!;
     const hidden = c !== 'keep';
     const f: LibFile = { ...r.file, important: reach.has(rel) };
@@ -442,7 +465,7 @@ export async function readLibDirEx(dir: string, eco: Ecosystem = 'npm'): Promise
     }
     skipDir.push({ rel, tokens });
   }
-  return { files, skipDir, riskyOverflow };
+  return { files, skipDir, riskyOverflow, unseen, bundled };
 }
 
 /** Read a library folder with all lib filters applied: rel -> raw text (head only for huge files). */
@@ -873,6 +896,15 @@ function collectLib(
     if (f.important) c.track?.important.add(ctxPath);
   }
   if (c.track) c.track.overflow += read.riskyOverflow;
+  for (const u of read.unseen) {
+    const ctxPath = `${prefix}/${u.rel}`;
+    c.excluded.push({ path: ctxPath, reason: 'binary', tokens: u.tokens });
+    c.track?.partial.add(ctxPath);
+  }
+  if (read.bundled) {
+    c.excluded.push({ path: `${prefix}/(bundled node_modules: ${read.bundled} files)`, reason: 'lib-skip-dir', tokens: 0 });
+    if (c.track) c.track.overflow += read.bundled;
+  }
   // skipped test/docs/example/dot-dir files: individual records for tracked packages, else one aggregate
   const n = read.skipDir.length;
   if (!n) return;

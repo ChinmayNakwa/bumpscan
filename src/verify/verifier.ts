@@ -151,7 +151,7 @@ export function checkCitation(ix: Index, c: Citation): CiteResult {
   const spans: { from: number; to: number; line: number }[] = [];
   for (let n = lo; n <= hi; n++) {
     const t = norm(lines[n - 1]);
-    if (joined) joined += ' ';
+    if (n > lo) joined += ' ';
     spans.push({ from: joined.length, to: joined.length + t.length, line: n });
     joined += t;
   }

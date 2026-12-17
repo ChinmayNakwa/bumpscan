@@ -152,6 +152,14 @@ describe('expandBreaks', () => {
   it('skips behavior-only kinds without model symbols, expands with them', () => {
     expect(run([brk({ change_kind: 'default' })]).checked[0].finding.expanded).toEqual([]);
     expect(run([brk({ change_kind: 'default', symbols: ['app.del'] })]).checked[0].finding.expanded).toHaveLength(1);
+    expect(run([brk({ change_kind: 'behavior' })]).checked[0].finding.expanded).toEqual([]);
+    expect(run([brk({ change_kind: 'behavior', symbols: ['app.del'] })]).checked[0].finding.expanded).toHaveLength(1);
+  });
+  it('accepts model symbols written with call parens', () => {
+    const files = [mk('repo', 'repo/src/h.js', "import lib from 'lib';\nuseHistory();", true), mk('repo', 'repo/src/h2.js', "import lib from 'lib';\nuseHistory();", true), ...baseFiles.slice(5)];
+    const user_site = { path: 'repo/src/h.js', start: 2, end: 2, quote: 'useHistory();' };
+    const r = run([brk({ change_kind: 'default', user_site, symbols: ['useHistory()'] })], mkCtx(files));
+    expect(r.checked[0].finding.expanded!.map((c) => c.path)).toEqual(['repo/src/h2.js']);
   });
   it('expands weak breaks too, never dropped ones, and every added site re-verifies', () => {
     const weak = brk({ cause: [{ path: 'changelog/lib.md', start: 1, end: 1, quote: 'nonsense' }], title: '`app.del` gone' });

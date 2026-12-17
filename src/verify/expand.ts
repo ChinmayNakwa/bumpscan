@@ -33,7 +33,7 @@ export interface ExpandOptions {
  * re-typed, re-formatted, config). For 'behavior', 'default' and 'peer' the symbol is still used correctly
  * at most sites (`req.query` after a parser default change), so only the model's own sites count.
  */
-export const EXPAND_KINDS = new Set<string>(['removed', 'renamed', 'signature', 'type', 'module-format', 'config', 'behavior', 'other']);
+export const EXPAND_KINDS = new Set<string>(['removed', 'renamed', 'signature', 'type', 'module-format', 'config', 'other']);
 
 export const EXPAND_DEFAULTS = { maxHits: 60, maxFileFraction: 0.4, minReachFiles: 10, maxSymbols: 8 } satisfies Required<ExpandOptions>;
 
@@ -204,7 +204,7 @@ export function extractSymbols(f: BreakFinding, ix: Index, max = EXPAND_DEFAULTS
   }
   const found = new Map<string, Sym>();
   for (const s of f.symbols ?? []) {
-    const names = String(s).split(/[.\s]+/).filter((n) => new RegExp(`^${ID}$`).test(n));
+    const names = String(s).replace(/\([^)]*\)\s*$/, '').split(/[.\s]+/).filter((n) => new RegExp(`^${ID}$`).test(n));
     if (!names.length) continue;
     const last = names[names.length - 1];
     if (names.length === 1) {

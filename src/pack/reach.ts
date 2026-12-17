@@ -22,7 +22,7 @@ export const MAX_DEPTH = 8;
 export const MAX_FILES = 2000;
 const MAX_SCAN_BYTES = 20_000_000;
 
-const HOOKS = ['preinstall', 'install', 'postinstall', 'prepare', 'prepublish', 'prepublishOnly', 'prepack'];
+const HOOKS = ['preinstall', 'install', 'postinstall', 'prepare', 'preprepare', 'postprepare', 'prepublish', 'prepublishOnly', 'prepack'];
 const JS_EXT = ['.js', '.cjs', '.mjs', '.jsx', '.ts', '.tsx', '.mts', '.cts'];
 const RESOLVE_EXT = ['.js', '.cjs', '.mjs', '.json', '.ts', '.tsx', '.jsx', '.mts', '.cts'];
 const SHELL_EXT = new Set(['.sh', '.bash', '.zsh', '.cmd', '.bat', '.ps1']);
@@ -153,8 +153,25 @@ export function hookCommands(pj: any): string[] {
     const cmd = scripts[name];
     if (typeof cmd !== 'string') return;
     out.push(cmd);
-    const re = /\b(?:npm|yarn|pnpm|bun)\s+(?:run(?:-script)?\s+)?([\w:.-]+)/g;
-    for (let m; (m = re.exec(cmd)); ) visit(m[1], depth + 1);
+    const re = /\b(?:npm|yarn|pnpm|bun)\b([^;&|\n]*)/g;
+    for (let m; (m = re.exec(cmd)); ) {
+      const toks = m[1].split(/\s+/).filter(Boolean);
+      for (let i = 0; i < toks.length; i++) {
+        const t = toks[i];
+        if (t.startsWith('-')) {
+          if (!t.includes('=') && /^(?:--prefix|--workspace|--cwd|--filter|-C|-w|-F)$/.test(t)) i++;
+          continue;
+        }
+        if (t === 'run' || t === 'run-script') continue;
+        if (/^[\w:.-]+$/.test(t)) {
+          // npm also runs the implicit pre<name> / post<name> scripts
+          visit(`pre${t}`, depth + 1);
+          visit(t, depth + 1);
+          visit(`post${t}`, depth + 1);
+        }
+        break;
+      }
+    }
   };
   for (const h of HOOKS) visit(h, 0);
   return out;

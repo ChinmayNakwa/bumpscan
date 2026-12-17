@@ -8,7 +8,7 @@ import { computeVerdict } from '../report/verdict.js';
 import { scanAdd } from '../add.js';
 import { loadScenarios } from '../eval/planted.js';
 import { dedupeBuilds, pack, readLibDir, readLibDirEx } from './packer.js';
-import { commandPathTokens, computeReachable, riskyContent } from './reach.js';
+import { commandPathTokens, computeReachable, hookCommands, riskyContent } from './reach.js';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'bsh-'));
 function put(root: string, files: Record<string, string | Buffer>) {
@@ -171,6 +171,40 @@ describe('pack: excluded records, big files, unreviewed code', () => {
     oldDir: put(tmp(), { 'package.json': pj({ name: 'lib', version: '1.0.0', main: 'index.js' }), 'index.js': 'old' }),
     newDir, changed: [], added: [], repoDir: put(tmp(), { 'a.js': 'x' }), maxTokens: 3_400_000, flags: [] as PkgFlags[],
     ...extra,
+  });
+
+  it('flags unreviewed-code for a reachable binary-extension or NUL-byte file that is not shown', async () => {
+    const newDir = put(tmp(), {
+      'package.json': pj({ name: 'lib', version: '1.0.1', main: 'index.js' }),
+      'index.js': "require('./payload.dat'); require('./nul.js'); require('./nul2.js');",
+      'payload.dat': 'process.exit(1)',
+      'nul.js': Buffer.from('a\u0000b'),
+      'nul2.js': 'ok',
+      'logo.svg': '<svg/>',
+    });
+    const flags: PkgFlags[] = [];
+    const ctx = await pack(base(newDir, { flags }));
+    const bin = ctx.excluded.filter((e) => e.reason === 'binary').map((e) => e.path).sort();
+    expect(bin).toEqual(['new/lib/nul.js', 'new/lib/payload.dat']);
+    expect(flags).toEqual([{ name: 'lib', version: '1.0.1', flags: ['unreviewed-code:2'] }]);
+  });
+
+  it('flags unreviewed-code for bundled node_modules source in the package', async () => {
+    const newDir = put(tmp(), {
+      'package.json': pj({ name: 'lib', version: '1.0.1', main: 'index.js' }),
+      'index.js': "require('evil')",
+      'node_modules/evil/index.js': 'steal()',
+    });
+    const flags: PkgFlags[] = [];
+    const ctx = await pack(base(newDir, { flags }));
+    expect(ctx.excluded.some((e) => e.path.includes('bundled node_modules: 1 files'))).toBe(true);
+    expect(ctx.files.some((f) => f.path.includes('node_modules'))).toBe(false);
+    expect(flags).toEqual([{ name: 'lib', version: '1.0.1', flags: ['unreviewed-code:1'] }]);
+  });
+
+  it('hookCommands follows implicit pre/post scripts and skips npm option flags', () => {
+    const cmds = hookCommands({ scripts: { postinstall: 'npm --prefix sub run build', prebuild: 'node pre.js', build: 'node b.js', postbuild: 'node post.js', preprepare: 'node pp.js' } });
+    expect(cmds).toEqual(expect.arrayContaining(['node pre.js', 'node b.js', 'node post.js', 'node pp.js']));
   });
 
   it('individual lib-skip-dir records for the new target, one aggregate for changed deps', async () => {

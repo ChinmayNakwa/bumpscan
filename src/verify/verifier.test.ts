@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BehaviorFinding, BreakFinding, PackedContext, PackedFile, SectionKind } from '../types.js';
-import { buildSnippets, verifyBehaviors, verifyBreaks } from './verifier.js';
+import { buildIndex, checkCitation, buildSnippets, verifyBehaviors, verifyBreaks } from './verifier.js';
 
 const mk = (section: SectionKind, path: string, text: string, importsTarget?: boolean): PackedFile => ({
   section, path, text, lines: text.split('\n').length, tokens: 1, flags: [], priority: 0, importsTarget,
@@ -239,5 +239,15 @@ describe('verifyBreaks: in-repo re-exports', () => {
     expect(r.status).toBe('verified');
     expect(r.finding.user_site.path).toBe('repo/src/b.ts');
     expect((r.finding.more_sites ?? []).map((s) => s.path)).toEqual(['repo/src/plain.ts']);
+  });
+});
+
+describe('checkCitation leading blank lines', () => {
+  it('maps a hit after blank window lines to its real line', () => {
+    const c = { files: [mk('repo', 'repo/a.js', '\n\n\nfoo(bar)\nx\n')] } as PackedContext;
+    const r = checkCitation(buildIndex(c), { path: 'repo/a.js', start: 4, end: 4, quote: 'foo(bar)' });
+    expect(r.ok).toBe(true);
+    expect([r.cit.start, r.cit.end]).toEqual([4, 4]);
+    expect(r.notes.join()).not.toMatch(/lines-adjusted/);
   });
 });
