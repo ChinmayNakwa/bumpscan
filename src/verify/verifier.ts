@@ -1,3 +1,4 @@
+import { reachesTarget } from './imports.js';
 import type {
   BehaviorFinding,
   BreakFinding,
@@ -48,6 +49,8 @@ interface Index {
   byPath: Map<string, PackedFile>;
   lines: Map<string, string[]>;
   ctx: PackedContext;
+  /** repo files that import the package directly or via in-repo shims (<=3 hops) */
+  reach?: Set<string>;
 }
 
 function buildIndex(ctx: PackedContext): Index {
@@ -55,6 +58,8 @@ function buildIndex(ctx: PackedContext): Index {
   for (const f of ctx.files) byPath.set(f.path, f);
   return { byPath, lines: new Map(), ctx };
 }
+
+const reachOf = (ix: Index) => (ix.reach ??= reachesTarget(ix.ctx.files));
 
 function linesOf(ix: Index, f: PackedFile): string[] {
   let l = ix.lines.get(f.path);
@@ -207,9 +212,22 @@ export function verifyBreaks(raw: RawBreakFinding[], ctx: PackedContext): Checke
       cause: causes.map((c) => c.cit),
     };
     if (!siteOk) return { id, status: 'dropped' as const, problems, finding };
+    const okFile = (fp: PackedFile) => fp.importsTarget === true || reachOf(ix).has(fp.path) || isConfigPath(fp.path);
     const repoFile = site.file!;
-    const usable = repoFile.importsTarget === true || isConfigPath(repoFile.path);
-    if (!usable) problems.push(`repo file neither imports the package nor is a config file: ${repoFile.path}`);
+    let usable = okFile(repoFile);
+    if (!usable) {
+      // a more_site in a file that reaches the package (directly or via an in-repo shim) can carry the finding
+      const alt = (finding.more_sites ?? []).find((c) => {
+        const af = ix.byPath.get(c.path);
+        return !!af && okFile(af);
+      });
+      if (alt) {
+        finding.more_sites = [finding.user_site, ...(finding.more_sites ?? []).filter((c) => c !== alt)];
+        finding.user_site = alt;
+        usable = true;
+      }
+    }
+    if (!usable) problems.push(`repo file neither imports the package (directly or via in-repo modules) nor is a config file: ${repoFile.path}`);
     if (!causes.length) problems.push('no cause citation verified');
     const status = causes.length && usable ? ('verified' as const) : ('weak' as const);
     return { id, status, problems, finding };

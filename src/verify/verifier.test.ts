@@ -164,3 +164,56 @@ describe('more_sites', () => {
     expect(r.finding.more_sites).toEqual([]);
   });
 });
+
+describe('verifyBreaks: in-repo re-exports', () => {
+  const site = (path: string, quote: string) => ({ path, start: 1, end: 1, quote });
+  const cause = [{ path: 'changelog/lib.md', start: 2, end: 2, quote: 'Removed old()' }];
+  const mkCtx = (files: PackedFile[]) => ({ ...ctx, files: [...ctx.files.filter((f) => f.section !== 'repo'), ...files] }) as PackedContext;
+  const run = (c: PackedContext, path: string, quote: string) =>
+    verifyBreaks([brk({ user_site: site(path, quote), cause })], c)[0];
+
+  it('python shim: absolute and relative imports of a module that imports the package', () => {
+    const c = mkCtx([
+      mk('repo', 'repo/pkg/_compat.py', 'try:\n    import lib\nexcept ImportError:\n    lib = None\n', true),
+      mk('repo', 'repo/pkg/models.py', 'from pkg._compat import lib\nlib.old()\n'),
+      mk('repo', 'repo/pkg/sub/rel.py', 'from .._compat import lib\nlib.old()\n'),
+      mk('repo', 'repo/pkg/sub/__init__.py', ''),
+      mk('repo', 'repo/pkg/__init__.py', ''),
+    ]);
+    expect(run(c, 'repo/pkg/models.py', 'from pkg._compat import lib').status).toBe('verified');
+    expect(run(c, 'repo/pkg/sub/rel.py', 'from .._compat import lib').status).toBe('verified');
+  });
+  it('ts barrel: two hops through index.ts', () => {
+    const c = mkCtx([
+      mk('repo', 'repo/src/wrap/lib.ts', "import * as lib from 'lib';\nexport { lib };", true),
+      mk('repo', 'repo/src/wrap/index.ts', "export * from './lib';"),
+      mk('repo', 'repo/src/use.ts', "import { lib } from './wrap';\nlib.old();"),
+    ]);
+    expect(run(c, 'repo/src/use.ts', "import { lib } from './wrap';").status).toBe('verified');
+  });
+  it('negative: unrelated imports, and chains longer than 3 hops, stay weak', () => {
+    const c = mkCtx([
+      mk('repo', 'repo/src/lib.ts', "import 'lib';", true),
+      mk('repo', 'repo/src/util.ts', "export const u = 1;"),
+      mk('repo', 'repo/src/a.ts', "import { u } from './util';\nu;"),
+      mk('repo', 'repo/src/h4.ts', "export * from './lib';"),
+      mk('repo', 'repo/src/h3.ts', "export * from './h4';"),
+      mk('repo', 'repo/src/h2.ts', "export * from './h3';"),
+      mk('repo', 'repo/src/h1.ts', "export * from './h2';"),
+    ]);
+    expect(run(c, 'repo/src/a.ts', "import { u } from './util';").status).toBe('weak');
+    expect(run(c, 'repo/src/h1.ts', "export * from './h2';").status).toBe('weak');
+    expect(run(c, 'repo/src/h2.ts', "export * from './h3';").status).toBe('verified');
+  });
+  it('promotes a more_site in a reaching file when user_site is not', () => {
+    const c = mkCtx([
+      mk('repo', 'repo/src/lib.ts', "import 'lib';", true),
+      mk('repo', 'repo/src/b.ts', "import './lib';\nx.old();"),
+      mk('repo', 'repo/src/plain.ts', 'const z = 1;'),
+    ]);
+    const [r] = verifyBreaks([brk({ user_site: site('repo/src/plain.ts', 'const z = 1;'), more_sites: [site('repo/src/b.ts', "import './lib';")], cause })], c);
+    expect(r.status).toBe('verified');
+    expect(r.finding.user_site.path).toBe('repo/src/b.ts');
+    expect((r.finding.more_sites ?? []).map((s) => s.path)).toEqual(['repo/src/plain.ts']);
+  });
+});

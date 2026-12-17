@@ -15,7 +15,7 @@ const HELP = `bumpscan - review a dependency upgrade before you merge it
 Usage:
   bumpscan scan <spec> [options]        e.g. express@4.21.2..5.1.0   pypi:requests@2.31.0..2.32.3
   bumpscan render <report.json> [--out DIR]
-  bumpscan eval [cases.json] [--cases id,id] [--baselines b1,b2] [--out DIR] [--resume] [--force] [--dry-run]
+  bumpscan eval [cases.json] [--cases id,id] [--baselines b1,b2] [--out DIR] [--resume] [--reverify] [--force] [--dry-run]
 
 scan options:
   --repo DIR          repository to analyse (default .)
@@ -155,6 +155,7 @@ async function cmdEval(argv: string[]): Promise<number> {
       out: { type: 'string', default: './bumpscan-out/eval' },
       force: { type: 'boolean', default: false },
       resume: { type: 'boolean', default: false },
+      reverify: { type: 'boolean', default: false },
       'no-planted': { type: 'boolean', default: false },
       'dry-run': { type: 'boolean', default: false },
     },
@@ -166,6 +167,7 @@ async function cmdEval(argv: string[]): Promise<number> {
     outDir: values.out!,
     force: values.force,
     resume: values.resume,
+    reverify: values.reverify,
     planted: !values['no-planted'] && !values['dry-run'],
     dryRun: values['dry-run'],
     log,

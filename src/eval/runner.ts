@@ -54,6 +54,8 @@ export async function runEval(opts: {
   force?: boolean;
   /** reuse DIR/<id>/report.json (and b*.json) instead of calling the model again */
   resume?: boolean;
+  /** with resume: re-run pack + verify from the recorded raw model output (BUMPSCAN_LLM=replay), no model calls */
+  reverify?: boolean;
   /** per-case wall-clock limit (default BUMPSCAN_CASE_TIMEOUT_MS or 45 min) */
   caseTimeoutMs?: number;
   planted?: boolean;
@@ -63,6 +65,7 @@ export async function runEval(opts: {
   log?: (m: string) => void;
 }): Promise<void> {
   const log = opts.log ?? (() => {});
+  if (opts.reverify) process.env.BUMPSCAN_LLM = 'replay'; // never call the model while re-verifying
   const cases: EvalCase[] = JSON.parse(await fs.readFile(opts.casesFile ?? 'eval/cases.json', 'utf8'));
   const baselines = opts.baselines ?? ['b1', 'b2'];
   await fs.mkdir(opts.outDir, { recursive: true });
@@ -82,7 +85,7 @@ export async function runEval(opts: {
   for (const c of cases) {
     if (opts.only?.length && !opts.only.includes(c.id)) continue;
     const prev = results.cases.find((r) => r.id === c.id);
-    if (prev && !prev.error && !opts.force && !(opts.dryRun && prev.systems.bumpscan?.tokens === undefined)) {
+    if (prev && !prev.error && !opts.force && !opts.reverify && !(opts.dryRun && prev.systems.bumpscan?.tokens === undefined)) {
       log(`skip ${c.id} (done)`);
       continue;
     }
@@ -91,7 +94,7 @@ export async function runEval(opts: {
     const limit = opts.caseTimeoutMs ?? (Number(process.env.BUMPSCAN_CASE_TIMEOUT_MS) || 45 * 60_000);
     let timer: NodeJS.Timeout | undefined;
     try {
-      const work = runCase(c, baselines, opts.outDir, log, !!opts.dryRun, !!opts.resume);
+      const work = runCase(c, baselines, opts.outDir, log, !!opts.dryRun, !!opts.resume, !!opts.reverify);
       work.catch(() => undefined);
       const timeout = new Promise<never>((_, rej) => {
         timer = setTimeout(() => rej(new Error(`case exceeded the ${Math.round(limit / 1000)}s wall-clock limit`)), limit);
@@ -136,7 +139,7 @@ export async function ensureCheckout(repo: string, sha: string): Promise<string>
   return dir;
 }
 
-async function runCase(c: EvalCase, baselines: string[], outDir: string, log: (m: string) => void, dryRun = false, resume = false): Promise<CaseResult> {
+async function runCase(c: EvalCase, baselines: string[], outDir: string, log: (m: string) => void, dryRun = false, resume = false, reverify = false): Promise<CaseResult> {
   const pr = await fetchPr(c.repo, c.pr);
   let from = c.from;
   let to = c.to;
@@ -186,7 +189,7 @@ async function runCase(c: EvalCase, baselines: string[], outDir: string, log: (m
   const t0 = Date.now();
   const caseDir = path.join(outDir, c.id);
   let report: Report;
-  const saved = resume && !dryRun ? await readJson<Report>(path.join(caseDir, 'report.json')) : undefined;
+  const saved = resume && !reverify && !dryRun ? await readJson<Report>(path.join(caseDir, 'report.json')) : undefined;
   if (saved) {
     log(`  resume: reusing ${c.id}/report.json`);
     report = saved;

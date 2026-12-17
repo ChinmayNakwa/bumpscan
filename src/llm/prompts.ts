@@ -38,6 +38,15 @@ export interface TaskTarget { eco: string; name: string; from: string; to: strin
 
 const head = (t: TaskTarget) => `Target: ${t.name} (${t.eco}) upgrading from ${t.from} to ${t.to}.`;
 
+/**
+ * Test files, mocks, fixtures and snapshots using the changed API are affected sites too.
+ * BUMPSCAN_LEGACY_PROMPT=1 omits this line so recordings made before it was added still replay.
+ */
+const testsRule = () =>
+  process.env.BUMPSCAN_LEGACY_PROMPT === '1'
+    ? ''
+    : '- Test files, mocks, fixtures and snapshots that use the changed API are affected sites too; include them in more_sites.\n';
+
 /** Call A -> { summary, findings: BreakFinding[] } */
 export function breakageTask(t: TaskTarget): string {
   return `${head(t)}
@@ -47,7 +56,7 @@ Find every place in repo/ whose behavior changes, or that stops working, when go
 Rules:
 - One finding per distinct break type (for example "useHistory removed"), not one per call site. Do not merge unrelated breaks into one finding.
 - user_site = the primary repo/ location (quote verbatim). more_sites = ALL OTHER affected sites in the repo: every import, call, JSX use, type reference. Scan the whole repo section; do not stop at examples. Group by break type rather than emitting one finding per site. Keep each more_sites entry compact: a narrow line range and a short quote of the single key line. Cap at about 200 sites per finding. Every site must still be verbatim and exact; precision still matters, so list only places that really use the affected API.
-- cause: one or more citations that prove the change, pointing into new/, old/, depold/, depnew/, dep/ or changelog/ (never repo/). Prefer showing both old and new when both exist.
+${testsRule()}- cause: one or more citations that prove the change, pointing into new/, old/, depold/, depnew/, dep/ or changelog/ (never repo/). Prefer showing both old and new when both exist.
 - old_vs_new: one or two sentences contrasting the old and new behavior.
 - fix: a concrete change to the user's code (show the replacement line), not generic advice.
 - Type-level breaks matter. When companion type definitions are present (flag "companion-types", e.g. @types/express and its @types dependencies), a repo call site that no longer typechecks against the new type definitions (changed parameter, return or handler types, removed or renamed type exports, stricter generics) is a break even if the runtime behavior is the same. Cite the .d.ts line in depnew/ (and the old one in depold/ when useful) as the cause, use change_kind "type", and make fix a type-correct replacement.
