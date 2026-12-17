@@ -1,3 +1,4 @@
+import { sortSignals } from '../signals/index.js';
 import { addSubtitle, contextHeadline, isAdd } from '../report/headline.js';
 import { explainFlag, targetFlags } from '../report/flags.js';
 import type { Report, Citation, VerdictLevel } from '../types.js';
@@ -48,6 +49,19 @@ export function heading(r: Report): string {
   return isAdd(r) ? `New dependency: ${t.name}@${t.to}` : `Upgrade: ${t.name} ${t.from} -> ${t.to}`;
 }
 
+const MAX_SIGNAL_ROWS = 15;
+
+function signalRows(r: Report): string[] {
+  const sigs = sortSignals(r.signals ?? []);
+  if (!sigs.length) return [];
+  const rows = sigs.slice(0, MAX_SIGNAL_ROWS).map((s) => {
+    const ref = s.id ? ` (${s.url && /^https?:\/\//.test(s.url) ? `[${code(s.id)}](${s.url})` : code(s.id)})` : '';
+    return `- **${s.level}** ${code(`${s.package}${s.version ? '@' + s.version : ''}`)} ${cell(s.title)}${ref}`;
+  });
+  if (sigs.length > MAX_SIGNAL_ROWS) rows.push(`- +${sigs.length - MAX_SIGNAL_ROWS} more`);
+  return [`**Checks (deterministic) (${sigs.length})**`, '', ...rows, ''];
+}
+
 export function renderPackage(r: Report, o: CommentOptions, withDropped = true): string {
   const out: string[] = [];
   const add = isAdd(r);
@@ -60,6 +74,7 @@ export function renderPackage(r: Report, o: CommentOptions, withDropped = true):
   const sum = [add ? '' : r.summary.breakage, r.summary.behavior].filter(Boolean).join(' ');
   if (sum) out.push(sum, '');
 
+  out.push(...signalRows(r));
   if (add) {
     const flags = targetFlags(r);
     if (flags.length) {

@@ -1,3 +1,4 @@
+import { sortSignals } from '../signals/index.js';
 import { addSubtitle, breaksHeadline, contextHeadline, isAdd, reportTitle } from './headline.js';
 import { explainFlag, targetFlags } from './flags.js';
 import pc from 'picocolors';
@@ -85,6 +86,17 @@ export function formatTerminal(report: Report): string {
       out.push(`  ${pc.red(pc.bold(f))}`);
       const why = explainFlag(f);
       if (why) out.push(pc.dim(wrap(why, 4)));
+    }
+  }
+
+  // deterministic checks (computed by code, not by the model)
+  const sigs = sortSignals(report.signals ?? []);
+  if (sigs.length) {
+    out.push('', rule, pc.bold(`Checks (deterministic) (${sigs.length})`));
+    for (const s of sigs) {
+      const lab = s.level === 'block' ? pc.red(pc.bold('BLOCK ')) : s.level === 'review' ? pc.yellow(pc.bold('REVIEW')) : pc.dim('info  ');
+      const ref = s.id ? '  ' + pc.dim(s.url ? `${s.id} <${s.url}>` : s.id) : '';
+      out.push(`  ${lab} ${pc.bold(`${s.package}${s.version ? '@' + s.version : ''}`)}  ${s.title}${ref}`);
     }
   }
 

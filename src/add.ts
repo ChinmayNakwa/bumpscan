@@ -17,6 +17,8 @@ export interface AddScanOptions {
   maxTokens?: number;
   effort?: 'low' | 'high' | 'max';
   dryRun?: boolean;
+  /** cooldown signal threshold in days (default 7, 0 disables) */
+  minAgeDays?: number;
   log?: (msg: string) => void;
 }
 
@@ -57,6 +59,7 @@ export async function scanAdd(opts: AddScanOptions): Promise<ScanResult> {
       maxTokens: opts.maxTokens,
       effort: opts.effort,
       dryRun: opts.dryRun,
+      minAgeDays: opts.minAgeDays,
       calls: { breakage: false, behavior: true, patch: false },
       companionTypes: false,
       log,

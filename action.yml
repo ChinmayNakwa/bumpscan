@@ -17,6 +17,9 @@ inputs:
   effort:
     description: Reasoning effort (low, high, max).
     default: high
+  min-age:
+    description: Flag releases (and changed dependencies) published less than this many days ago. 0 disables.
+    default: '7'
   comment:
     description: Post or update a PR comment with the findings.
     default: 'true'
@@ -55,6 +58,7 @@ runs:
         INPUT_FAIL_ON: ${{ inputs.fail-on }}
         INPUT_MAX_TOKENS: ${{ inputs.max-tokens }}
         INPUT_EFFORT: ${{ inputs.effort }}
+        INPUT_MIN_AGE: ${{ inputs.min-age }}
         INPUT_COMMENT: ${{ inputs.comment }}
         INPUT_SARIF: ${{ inputs.sarif }}
         INPUT_PACKAGES: ${{ inputs.packages }}

@@ -1,3 +1,4 @@
+import type { Signal } from '../signals/types.js';
 import type { BehaviorFinding, BreakFinding, Capability, Checked, PkgFlags, ScanMode, VerdictLevel } from '../types.js';
 
 /**
@@ -13,7 +14,7 @@ const RISKY: Capability[] = ['network', 'env', 'process', 'eval', 'install-hook'
 export function computeVerdict(
   breaks: Checked<BreakFinding>[],
   behaviors: Checked<BehaviorFinding>[],
-  opts: { flags?: PkgFlags[]; mode?: ScanMode } = {},
+  opts: { flags?: PkgFlags[]; mode?: ScanMode; signals?: Signal[] } = {},
 ): { level: VerdictLevel; reasons: string[] } {
   const block: string[] = [];
   const review: string[] = [];
@@ -55,6 +56,10 @@ export function computeVerdict(
         review.push(`${n} file${n === 1 ? '' : 's'} of ${id} that can run ${n === 1 ? 'was' : 'were'} too large to review fully`);
       } else if (fl === 'provenance-dropped') review.push(`${id} dropped its build provenance attestation`);
     }
+  }
+  for (const s of opts.signals ?? []) {
+    if (s.level === 'info') continue;
+    (s.level === 'block' ? block : review).push(`${s.package}@${s.version}: ${s.title}`);
   }
   if (block.length) return { level: 'BLOCK', reasons: [...block, ...review] };
   if (review.length) return { level: 'REVIEW', reasons: review };

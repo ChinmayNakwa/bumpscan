@@ -81,6 +81,7 @@ export async function main(): Promise<number> {
   const wantSarif = flag('INPUT_SARIF', true);
   const maxTokens = env('INPUT_MAX_TOKENS') ? Number(env('INPUT_MAX_TOKENS')) : undefined;
   const effort = (env('INPUT_EFFORT') ?? 'high') as 'low' | 'high' | 'max';
+  const minAgeDays = env('INPUT_MIN_AGE') !== undefined && Number.isFinite(Number(env('INPUT_MIN_AGE'))) && Number(env('INPUT_MIN_AGE')) >= 0 ? Number(env('INPUT_MIN_AGE')) : undefined;
   if (env('INPUT_SUBQ_API_KEY')) process.env.SUBQ_API_KEY = env('INPUT_SUBQ_API_KEY');
 
   const repo = env('GITHUB_REPOSITORY');
@@ -130,12 +131,12 @@ export async function main(): Promise<number> {
     ...adds.map((spec) => ({
       label: addLabel(spec),
       name: spec.name,
-      run: (l: (m: string) => void) => scanAdd({ spec, maxTokens, effort, log: l }), // no repoDir: add mode does not pack the repo
+      run: (l: (m: string) => void) => scanAdd({ spec, maxTokens, effort, minAgeDays, log: l }), // no repoDir: add mode does not pack the repo
     })),
     ...upgrades.map((spec) => ({
       label: upgradeLabel(spec),
       name: spec.name,
-      run: (l: (m: string) => void) => scan({ spec, repoDir: workspace, maxTokens, effort, log: l }),
+      run: (l: (m: string) => void) => scan({ spec, repoDir: workspace, maxTokens, effort, minAgeDays, log: l }),
     })),
   ];
   for (const { label, name, run } of jobs) {

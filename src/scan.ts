@@ -27,6 +27,8 @@ import { BEHAVIOR_SCHEMA, BREAKAGE_SCHEMA } from './llm/schema.js';
 import { buildSnippets, verifyBehaviors, verifyBreaks } from './verify/verifier.js';
 import { expandBreaks } from './verify/expand.js';
 import { computeVerdict } from './report/verdict.js';
+import { collectSignals } from './signals/index.js';
+import type { Signal } from './signals/types.js';
 import { makePatch } from './patch/patcher.js';
 import { mapLimit } from './util/run.js';
 
@@ -53,6 +55,8 @@ export interface ScanOptions {
   expand?: boolean;
   /** run tsc on the patched temp copy */
   typecheck?: boolean;
+  /** cooldown signal: versions younger than this many days get a review signal (default 7, 0 disables) */
+  minAgeDays?: number;
   log?: (msg: string) => void;
 }
 
@@ -189,6 +193,7 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
   };
   const compExtra: { name: string; from: string; to: string }[] = [];
   let oldDir!: string, newDir!: string, ctx!: PackedContext;
+  let signals: Signal[] = [];
   try {
   [oldDir, newDir] = await Promise.all([emptyBaseline ? mkEmpty() : fetchPkg(oldTree.root), fetchPkg(newTree.root)]);
   const tryFetch = async (p: ResolvedPkg): Promise<string | undefined> => {
@@ -247,6 +252,20 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
     fullOld: opts.fullOld,
     flags,
   });
+
+  // deterministic signals: computed by code, never part of the packed prompt or the LLM calls (must stay inside the try: the empty baseline dir is removed below)
+  signals = await collectSignals({
+    spec,
+    mode: opts.mode ?? 'upgrade',
+    target: { eco: spec.eco, name, from, to },
+    oldDir: emptyBaseline ? undefined : oldDir,
+    newDir,
+    added: addedDirs.map((x) => ({ name: x.p.name, version: x.p.version, dir: x.dir })),
+    changed: changedDirs.map((x) => ({ name: x.c.name, oldVersion: x.c.old.version, newVersion: x.c.new.version, oldDir: x.o, newDir: x.n })),
+    now: new Date(),
+    opts: { minAgeDays: opts.minAgeDays, log },
+  });
+  log(`signals: ${signals.length}`);
   } finally {
     await Promise.all(tmpDirs.map((d) => fs.rm(d, { recursive: true, force: true })));
   }
@@ -279,6 +298,7 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
     behaviors: [],
     verdict: { level: 'DRY RUN', reasons: ['Dry run: nothing was sent to the model, so there is no verdict.'] },
     snippets: {},
+    ...(signals.length ? { signals } : {}),
   };
   if (opts.dryRun) return { report, ctx };
 
@@ -331,7 +351,7 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
   }
   report.behaviors = verifyBehaviors(rawBehaviors, ctx);
   report.snippets = buildSnippets(report.breaks, report.behaviors, ctx);
-  report.verdict = computeVerdict(report.breaks, report.behaviors, { flags, mode: opts.mode });
+  report.verdict = computeVerdict(report.breaks, report.behaviors, { flags, mode: opts.mode, signals });
 
   const patchable = report.breaks.filter((b) => b.status !== 'dropped').map((b) => b.finding);
   if (want.patch && patchable.length) {

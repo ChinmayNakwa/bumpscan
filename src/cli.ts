@@ -30,7 +30,7 @@ add options:
   --repo DIR          where to install (default .); only packed into the context with --pack-repo
   --pack-repo         also pack that repo into the context (default off)
   --eco local --new DIR [--old DIR]   review a local package folder (name/version from its package.json); no --old = first release
-  --eco npm|pypi, --out, --max-tokens, --effort, --dry-run, --html/--no-html, --sarif, --fail-on as for scan
+  --eco npm|pypi, --out, --max-tokens, --effort, --min-age, --dry-run, --html/--no-html, --sarif, --fail-on as for scan
   --install           after the review, install the exact reviewed version if the verdict allows (GO)
   --allow-review      with --install, also install on REVIEW (never on BLOCK)
   Exit code 2 when --install is refused because of the verdict.
@@ -42,6 +42,7 @@ scan options:
   --out DIR           output folder (default ./bumpscan-out)
   --max-tokens N      context budget (default 3400000)
   --effort low|high|max
+  --min-age <days>    flag releases younger than this many days (default 7, 0 disables)
   --full-old          include every old file, not only changed ones
   --types-to <ver>    target version of the companion @types/<pkg> (default: newest with the new major)
   --no-types          do not bring in the companion @types/<pkg> upgrade
@@ -63,6 +64,13 @@ Exit codes: 0 ok, 2 verdict met --fail-on, 1 error.`;
 
 const log = (m: string) => process.stderr.write(`[bumpscan] ${m}\n`);
 
+function parseMinAge(v?: string): number | undefined {
+  if (v === undefined) return undefined;
+  const n = Number(v);
+  if (!v.trim() || !Number.isFinite(n) || n < 0) throw new Error(`bad --min-age ${v} (days, 0 disables)`);
+  return n;
+}
+
 async function cmdScan(argv: string[]): Promise<number> {
   const { values, positionals } = parseArgs({
     args: argv,
@@ -75,6 +83,7 @@ async function cmdScan(argv: string[]): Promise<number> {
       out: { type: 'string', default: './bumpscan-out' },
       'max-tokens': { type: 'string' },
       effort: { type: 'string' },
+      'min-age': { type: 'string' },
       'full-old': { type: 'boolean', default: false },
       'types-to': { type: 'string' },
       'no-types': { type: 'boolean', default: false },
@@ -125,6 +134,7 @@ async function cmdScan(argv: string[]): Promise<number> {
     repoDir: values.repo!,
     maxTokens: values['max-tokens'] ? Number(values['max-tokens']) : undefined,
     effort: values.effort as 'low' | 'high' | 'max' | undefined,
+    minAgeDays: parseMinAge(values['min-age']),
     fullOld: values['full-old'],
     typesTo: values['types-to'],
     companionTypes: !values['no-types'],
@@ -182,6 +192,7 @@ async function cmdAdd(argv: string[]): Promise<number> {
       out: { type: 'string', default: './bumpscan-out' },
       'max-tokens': { type: 'string' },
       effort: { type: 'string' },
+      'min-age': { type: 'string' },
       'dry-run': { type: 'boolean', default: false },
       install: { type: 'boolean', default: false },
       'allow-review': { type: 'boolean', default: false },
@@ -211,6 +222,7 @@ async function cmdAdd(argv: string[]): Promise<number> {
     repoDir: values['pack-repo'] ? values.repo! : undefined,
     maxTokens: values['max-tokens'] ? Number(values['max-tokens']) : undefined,
     effort: values.effort as 'low' | 'high' | 'max' | undefined,
+    minAgeDays: parseMinAge(values['min-age']),
     dryRun: values['dry-run'],
     log,
   });

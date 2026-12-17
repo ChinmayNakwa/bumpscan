@@ -1,3 +1,4 @@
+import type { Signal } from './signals/types.js';
 export type Ecosystem = 'npm' | 'pypi' | 'local';
 
 export interface PkgRef {
@@ -237,6 +238,8 @@ export interface Report {
   summary: { breakage: string; behavior: string };
   breaks: Checked<BreakFinding>[];
   behaviors: Checked<BehaviorFinding>[];
+  /** deterministic signals computed by code, outside the prompt (cooldown, OSV, exports, code patterns) */
+  signals?: Signal[];
   verdict: { level: VerdictLevel; reasons: string[] };
   /** keyed by `${path}:${start}-${end}` */
   snippets: Record<string, Snippet>;
