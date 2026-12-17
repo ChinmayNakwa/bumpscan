@@ -31,6 +31,7 @@ export async function pypiRelease(name: string, version: string): Promise<Resolv
 }
 
 export async function resolvePypiVersion(name: string, spec: string): Promise<string> {
+  if (spec.trim() === '*' || spec.trim() === '') spec = 'latest'; // poetry "*": any version
   if (spec !== 'latest' && /^[0-9][\w.!+-]*$/.test(spec)) return spec;
   const doc = await fetchJson(`${PYPI}/${encodeURIComponent(name)}/json`);
   if (spec === 'latest') return doc.info.version;

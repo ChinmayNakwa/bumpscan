@@ -101,16 +101,20 @@ export async function osvSignals(input: OsvInput): Promise<Signal[]> {
 
     // fetch details: malware first, then new, still, fixed
     const rank = { mal: 0, new: 1, still: 2, fixed: 3 };
+    // mal/new ids are always fetched (they drive the verdict); the cap applies to still/fixed only
     const wanted: string[] = [];
+    const optional: string[] = [];
     for (const it of [...items].sort((a, b) => rank[a.cls] - rank[b.cls])) {
-      if (!wanted.includes(it.id)) wanted.push(it.id);
+      const must = it.cls === 'mal' || it.cls === 'new';
+      if (must ? !wanted.includes(it.id) : !optional.includes(it.id)) (must ? wanted : optional).push(it.id);
     }
-    const details = await fetchDetails(doFetch, ctl.signal, wanted.slice(0, MAX_DETAILS), useCache);
+    for (const id of optional) if (wanted.length < MAX_DETAILS && !wanted.includes(id)) wanted.push(id);
+    const details = await fetchDetails(doFetch, ctl.signal, wanted, useCache);
 
     const out: Signal[] = [];
     for (const it of items) {
       const d = details.get(it.id);
-      const summary = d?.summary?.trim() || 'no summary available';
+      const summary = d ? d.summary?.trim() || 'no summary available' : 'advisory details unavailable (lookup failed); severity unknown';
       const shown = displayId(it.id, d?.aliases ?? []);
       const url = `https://osv.dev/vulnerability/${it.id}`;
       const base = { package: it.pkg, version: it.version, id: it.id, url };
@@ -249,15 +253,18 @@ async function fetchDetails(
   const worker = async () => {
     while (next < todo.length) {
       const id = todo[next++];
-      try {
-        const res = await doFetch(`${API}/vulns/${encodeURIComponent(id)}`, { signal });
-        if (!res.ok) continue;
-        const d = parseDetail(await res.json());
-        out.set(id, d);
-        if (useCache) detailCache.set(id, d);
-      } catch {
-        if (signal.aborted) return;
-        // a single failed detail fetch degrades to "unknown" severity, not an error
+      // retry once; a still-failed fetch degrades to "unknown" severity (fail closed -> review)
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const res = await doFetch(`${API}/vulns/${encodeURIComponent(id)}`, { signal });
+          if (!res.ok) continue;
+          const d = parseDetail(await res.json());
+          out.set(id, d);
+          if (useCache) detailCache.set(id, d);
+          break;
+        } catch {
+          if (signal.aborted) return;
+        }
       }
     }
   };

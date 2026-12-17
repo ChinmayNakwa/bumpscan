@@ -29,7 +29,7 @@ interface Rule {
 }
 
 const RE_B64 = /(Buffer\.from\([^)]*['"]base64['"]|\batob\s*\(|\bb64decode\s*\(|base64\s+(-d|--decode)|base64\.decode)/;
-const RE_EXEC = /(\beval\s*\(|\bnew\s+Function\s*\(|\bFunction\s*\(|\bexec(Sync)?\s*\(|\bspawn(Sync)?\s*\(|child_process|\bos\.system\b|\bsubprocess\b|\bexec\s*\(|\|\s*(ba)?sh\b)/;
+const RE_EXEC = /(\beval\s*\(|\bnew\s+Function\s*\(|\bFunction\s*\(|(?<![.\w$])exec(Sync)?\s*\(|\b(cp|childProcess|child_process)\.exec(Sync)?\s*\(|\bspawn(Sync)?\s*\(|child_process|\bos\.system\b|\bsubprocess\b|(?<!\|)\|\s*(ba)?sh\b)/;
 
 /*
  * Rule table. References:
@@ -109,7 +109,11 @@ const INSTALL_HOOKS = ['preinstall', 'install', 'postinstall'];
 
 const CODE_EXT = new Set(['.js', '.cjs', '.mjs', '.ts', '.py', '.sh']);
 const CODE_NAMES = new Set(['package.json', 'setup.py', 'pyproject.toml']);
-const MAX_FILE = 2 * 1024 * 1024;
+const MAX_FILE = 20 * 1024 * 1024;
+const LONG_LINE = 5000;
+const WINDOW_STEP = 4000;
+const MAX_UNSCANNED = 20;
+const TOO_LARGE = Symbol('too-large');
 const MAX_FILES = 3000;
 const MIN_BLOB = 100 * 1024;
 const BLOB_AVG_LINE = 500;
@@ -117,6 +121,8 @@ const BLOB_AVG_LINE = 500;
 interface Hit {
   line: number;
   text: string;
+  /** full trimmed line, used to tell new hits from pre-existing ones */
+  key: string;
 }
 
 async function listFiles(root: string): Promise<string[]> {
@@ -144,10 +150,11 @@ async function listFiles(root: string): Promise<string[]> {
   return out;
 }
 
-async function readText(file: string): Promise<string | undefined> {
+async function readText(file: string): Promise<string | undefined | typeof TOO_LARGE> {
   try {
     const st = await stat(file);
-    if (!st.isFile() || st.size > MAX_FILE) return undefined;
+    if (!st.isFile()) return undefined;
+    if (st.size > MAX_FILE) return TOO_LARGE;
     const buf = await readFile(file);
     if (buf.subarray(0, 8000).includes(0)) return undefined; // binary
     return buf.toString('utf8');
@@ -157,8 +164,22 @@ async function readText(file: string): Promise<string | undefined> {
 }
 
 function isCommentOnly(l: string): boolean {
-  const t = l.trimStart();
-  return t.startsWith('//') || t.startsWith('#') || t.startsWith('*') || t.startsWith('/*');
+  let t = l.trimStart();
+  if (t.startsWith('//') || t.startsWith('#')) return true;
+  if (t.startsWith('*')) {
+    const end = t.indexOf('*/');
+    if (end < 0) return true;
+    const rest = t.slice(end + 2).trim();
+    return rest === '' || rest.startsWith('//');
+  }
+  // strip leading closed block comments; whatever code remains must still be scanned
+  while (t.startsWith('/*')) {
+    const end = t.indexOf('*/', 2);
+    if (end < 0) return true; // unclosed: rest of the line is comment
+    t = t.slice(end + 2).trimStart();
+    if (t === '' || t.startsWith('//')) return true;
+  }
+  return false;
 }
 
 function matchRule(rule: Rule, text: string): Hit[] {
@@ -166,10 +187,16 @@ function matchRule(rule: Rule, text: string): Hit[] {
   const lines = text.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i];
-    if (l.length > 5000 && !(rule.test instanceof RegExp)) continue; // keep function rules cheap on blobs
     if (isCommentOnly(l)) continue;
-    const ok = rule.test instanceof RegExp ? rule.test.test(l) : rule.test(l);
-    if (ok) hits.push({ line: i + 1, text: l.trim().slice(0, 120) });
+    let ok: boolean;
+    if (rule.test instanceof RegExp) ok = rule.test.test(l);
+    else if (l.length <= LONG_LINE) ok = rule.test(l);
+    else {
+      // long (blob) lines: overlapping windows keep function rules linear in line length
+      ok = false;
+      for (let s = 0; s < l.length && !ok; s += WINDOW_STEP) ok = rule.test(l.slice(s, s + LONG_LINE));
+    }
+    if (ok) hits.push({ line: i + 1, text: l.trim().slice(0, 120), key: l.trim() });
   }
   return hits;
 }
@@ -203,15 +230,40 @@ export async function patternSignals(input: PatternInput): Promise<Signal[]> {
     if (e.ev.length < 3) e.ev.push({ path: prefix + rel, line: hit.line, text: hit.text });
   };
 
+  const unscanned: Signal[] = [];
   for (const rel of files) {
     const text = await readText(path.join(input.newDir, rel));
+    if (text === TOO_LARGE) {
+      if (unscanned.length < MAX_UNSCANNED)
+        unscanned.push({
+          kind: 'code-pattern',
+          level: 'info',
+          package: input.pkg,
+          version: input.version,
+          title: `File too large to scan (over ${MAX_FILE / 1024 / 1024} MB): ${prefix}${rel}`,
+          evidence: [{ path: prefix + rel, line: 1 }],
+          id: 'file-not-scanned',
+        });
+      continue;
+    }
     if (text === undefined) continue;
-    const oldText = input.oldDir ? await readText(path.join(input.oldDir, rel)) : undefined;
+    const oldRaw = input.oldDir ? await readText(path.join(input.oldDir, rel)) : undefined;
+    const oldText = oldRaw === TOO_LARGE ? undefined : oldRaw;
 
     for (const rule of RULES) {
-      const hits = matchRule(rule, text);
+      let hits = matchRule(rule, text);
       if (hits.length === 0) continue;
-      if (oldText !== undefined && matchRule(rule, oldText).length > 0) continue; // not new
+      if (oldText !== undefined) {
+        // a hit is new unless the old file had the same line for this rule (counted, so a duplicate is new)
+        const seen = new Map<string, number>();
+        for (const h of matchRule(rule, oldText)) seen.set(h.key, (seen.get(h.key) ?? 0) + 1);
+        hits = hits.filter((h) => {
+          const n = seen.get(h.key) ?? 0;
+          if (n > 0) seen.set(h.key, n - 1);
+          return n === 0;
+        });
+        if (hits.length === 0) continue;
+      }
       add(rule.id, `${rule.title}, new in this release`, rule.level, rel, hits[0]);
       for (const h of hits.slice(1, 3)) add(rule.id, '', rule.level, rel, h);
     }
@@ -219,6 +271,7 @@ export async function patternSignals(input: PatternInput): Promise<Signal[]> {
     if (isBlob(text) && oldText === undefined) {
       add(MINIFIED_ID, `${MINIFIED_TITLE}, new in this release`, 'review', rel, {
         line: 1,
+        key: '',
         text: `${Math.round(text.length / 1024)} KB, avg line ${Math.round(text.length / text.split('\n').length)} chars`,
       });
     }
@@ -236,9 +289,13 @@ export async function patternSignals(input: PatternInput): Promise<Signal[]> {
 
   // Escalation: a newly added install hook plus any other pattern is the Shai-Hulud shape.
   if (signals.length > 0) {
-    const newHooks = hooks(await readText(path.join(input.newDir, 'package.json')));
-    const oldHooks = input.oldDir ? hooks(await readText(path.join(input.oldDir, 'package.json'))) : {};
-    const added = Object.keys(newHooks).filter((h) => oldHooks[h] === undefined);
+    const pj = async (d: string) => {
+      const t = await readText(path.join(d, 'package.json'));
+      return typeof t === 'string' ? t : undefined;
+    };
+    const newHooks = hooks(await pj(input.newDir));
+    const oldHooks = input.oldDir ? hooks(await pj(input.oldDir)) : {};
+    const added = Object.keys(newHooks).filter((h) => oldHooks[h] !== newHooks[h]);
     if (added.length > 0) {
       const ids = signals.map((s) => s.id).join(', ');
       for (const s of signals) s.level = 'block';
@@ -248,13 +305,15 @@ export async function patternSignals(input: PatternInput): Promise<Signal[]> {
         package: input.pkg,
         version: input.version,
         title: `New install hook plus ${ids}: matches the Shai-Hulud worm pattern`,
-        detail: `package.json adds ${added.map((h) => `${h}: ${newHooks[h]}`).join('; ')}`,
+        detail: `package.json ${added
+          .map((h) => (oldHooks[h] === undefined ? `adds ${h}: ${newHooks[h]}` : `changes ${h} from ${oldHooks[h]} to ${newHooks[h]}`))
+          .join('; ')}`,
         evidence: [{ path: prefix + 'package.json', line: 1, text: added.map((h) => h).join(', ') }],
         id: 'install-hook-escalation',
       });
     }
   }
-  return signals;
+  return [...signals, ...unscanned];
 }
 
 /** Minimal shape of what the scan pipeline hands to producers; the merger adapts this to the real ctx. */

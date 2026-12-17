@@ -102,6 +102,41 @@ describe('osvSignals', () => {
     expect(s.map((x) => x.id).sort()).toEqual(['GHSA-p1', 'GHSA-p2']);
   });
 
+  it('always fetches details for every new id beyond the 40 cap', async () => {
+    const ids = Array.from({ length: 60 }, (_, i) => `GHSA-n${i}`);
+    const details = Object.fromEntries(ids.map((id) => [id, { summary: 's', database_specific: { severity: 'LOW' } }]));
+    const calls: string[] = [];
+    const s = await osvSignals({ ...base, fetchImpl: mock({ 'foo@2.0.0': ids }, details, calls) });
+    expect(new Set(calls.filter((c) => c.includes('/vulns/'))).size).toBe(60);
+    expect(s.every((x) => x.level === 'info' && !x.title.includes('unavailable'))).toBe(true);
+  });
+
+  it('caps details only for still/fixed ids', async () => {
+    const ids = Array.from({ length: 60 }, (_, i) => `GHSA-f${i}`);
+    const calls: string[] = [];
+    await osvSignals({ ...base, fetchImpl: mock({ 'foo@1.0.0': ids }, {}, calls) });
+    expect(new Set(calls.filter((c) => c.includes('/vulns/'))).size).toBe(40);
+  });
+
+  it('retries a failed detail fetch once', async () => {
+    let n = 0;
+    const inner = mock({ 'foo@2.0.0': ['GHSA-r'] }, { 'GHSA-r': { summary: 'minor', database_specific: { severity: 'LOW' } } });
+    const f = (async (u: string | URL | Request, init?: RequestInit) => {
+      if (String(u).includes('/vulns/') && n++ === 0) return new Response('x', { status: 429 });
+      return inner(u, init);
+    }) as unknown as typeof fetch;
+    const s = await osvSignals({ ...base, fetchImpl: f });
+    expect(s[0]).toMatchObject({ level: 'info', title: 'GHSA-r: minor' });
+  });
+
+  it('missing details say so in the title and stay review (fail closed)', async () => {
+    const f = mock({ 'foo@2.0.0': ['GHSA-m'] }, {});
+    const s = await osvSignals({ ...base, fetchImpl: f });
+    expect(s).toHaveLength(1);
+    expect(s[0].level).toBe('review');
+    expect(s[0].title).toContain('details unavailable');
+  });
+
   it('network error yields one info signal and never throws', async () => {
     const f = (async () => {
       throw new Error('offline');

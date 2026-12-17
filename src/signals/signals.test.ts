@@ -132,6 +132,22 @@ describe('exports', () => {
     const old = { main: 'a.js', exports: { import: './a.mjs', require: './a.js' } };
     expect(ids(old, { ...old, version: '2' })).toEqual([]);
   });
+  it('import + default without require: require() resolves default', () => {
+    const old = { exports: { import: './a.mjs', require: './a.js' } };
+    // default -> .cjs, or .js in a non-module package: not ESM-only
+    expect(ids(old, { exports: { import: './a.mjs', default: './a.cjs' } })).toEqual([]);
+    expect(ids(old, { exports: { import: './a.mjs', default: './a.js' } })).toEqual([]);
+    expect(ids(old, { exports: { import: './a.mjs', node: './a.js' } })).toEqual([]);
+    // default -> .js in a type=module package, or .mjs: ESM-only
+    expect(ids(old, { type: 'module', exports: { import: './a.js', default: './a.js' } })).toContain('esm-only');
+    expect(ids(old, { exports: { import: './a.mjs', default: './a.mjs' } })).toEqual(['esm-only']);
+  });
+  it('subpath set to null in the new exports counts as removed', () => {
+    const old = { exports: { '.': './i.js', './a': './a.js' } };
+    const r = diffManifests(old, { exports: { '.': './i.js', './a': null } });
+    expect(r.map((x) => x.id)).toEqual(['exports-subpath-removed']);
+    expect(r[0].title).toContain("'./a'");
+  });
   it('removed subpaths, with wildcard coverage', () => {
     const old = { exports: { '.': './i.js', './a': './a.js', './b/*': './b/*.js' } };
     expect(ids(old, { exports: { '.': './i.js', './b/*': './x/*.js' } })).toEqual(['exports-subpath-removed']);

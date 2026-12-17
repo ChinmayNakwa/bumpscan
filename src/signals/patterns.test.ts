@@ -114,6 +114,98 @@ describe('patternSignals', () => {
     expect(await run(n)).toEqual([]);
   });
 
+  it('does not skip a code line that starts with a block comment', async () => {
+    const n = await put('new', {
+      'a.js': "/**/ eval(atob('ZXZpbA=='));\n",
+      'b.js': "/* x */ /* y */ eval(atob('ZXZpbA=='));\n",
+      'c.js': " * x */ eval(atob('ZXZpbA=='));\n",
+      'd.js': "/* eval(atob('x')) \n * eval(atob('x'))\n */\n// eval(atob('x'))\n",
+    });
+    const sigs = await run(n);
+    expect(sigs.map((s) => s.id)).toEqual(['exec-base64']);
+    expect(sigs[0].evidence?.map((e) => e.path).sort()).toEqual(['new/p/a.js', 'new/p/b.js', 'new/p/c.js']);
+  });
+
+  it('a new malicious line is not masked by an old benign hit of the same rule', async () => {
+    const o = await put('old', { 'index.js': CASES['ci-token-read'] + '\n' });
+    const n = await put('new', {
+      'index.js': CASES['ci-token-read'] + '\nfetch(u, { body: process.env.GITHUB_TOKEN });\n',
+    });
+    const sigs = await run(n, o);
+    expect(sigs.map((s) => s.id)).toEqual(['ci-token-read']);
+    expect(sigs[0].evidence).toHaveLength(1);
+    expect(sigs[0].evidence?.[0].line).toBe(2);
+  });
+
+  it('a duplicated pre-existing line counts as new (multiset)', async () => {
+    const l = CASES['ci-token-read'] + '\n';
+    const o = await put('old', { 'index.js': l });
+    const n = await put('new', { 'index.js': l + l });
+    const sigs = await run(n, o);
+    expect(sigs).toHaveLength(1);
+    expect(sigs[0].evidence?.[0].line).toBe(2);
+  });
+
+  it('escalates when an existing install hook command changed', async () => {
+    const o = await put('old', { 'package.json': '{"scripts":{"postinstall":"node a.js"}}' });
+    const n = await put('new', {
+      'package.json': '{"scripts":{"postinstall":"node setup.js"}}',
+      'setup.js': CASES['npmrc-read'] + '\n',
+    });
+    const sigs = await run(n, o);
+    const esc = sigs.find((s) => s.id === 'install-hook-escalation')!;
+    expect(esc.level).toBe('block');
+    expect(esc.detail).toContain('changes postinstall from node a.js to node setup.js');
+  });
+
+  it('detects a function-rule hit on a line longer than 5000 chars', async () => {
+    const line = 'x'.repeat(7000) + ' window.ethereum.request(1); ' + 'y'.repeat(7000);
+    const n = await put('new', { 'a.js': line + '\n' });
+    expect((await run(n)).map((s) => s.id)).toEqual(['wallet-hook']);
+  });
+
+  it('scans files up to 20 MB and reports larger ones as file-not-scanned (info)', async () => {
+    const pad = '// pad\n'.repeat(400_000); // ~2.8 MB
+    const n = await put('new', { 'big.js': pad + CASES['ci-token-read'] + '\n' });
+    expect((await run(n)).map((s) => s.id)).toEqual(['ci-token-read']);
+    const huge = await put('new', { 'huge.js': '//' + ' '.repeat(21 * 1024 * 1024) + '\n' });
+    const sigs = (await run(huge)).filter((x) => x.id === 'file-not-scanned');
+    expect(sigs).toHaveLength(1);
+    expect(sigs[0]).toMatchObject({ id: 'file-not-scanned', level: 'info', kind: 'code-pattern' });
+    expect(sigs[0].title).toContain('huge.js');
+  });
+
+  it('file-not-scanned is not escalated by an install hook', async () => {
+    const n = await put('new', {
+      'package.json': '{"scripts":{"postinstall":"node setup.js"}}',
+      'setup.js': CASES['npmrc-read'] + '\n',
+      'huge.js': '//' + ' '.repeat(21 * 1024 * 1024) + '\n',
+    });
+    const sigs = await run(n);
+    expect(sigs.find((s) => s.id === 'file-not-scanned')?.level).toBe('info');
+  });
+
+  it('re.exec() next to a base64 decode is benign; ||sh is not a pipe to sh', async () => {
+    const n = await put('new', {
+      'a.js': "const b = Buffer.from(x, 'base64'); const m = re.exec(b);\n",
+      'b.js': "const v = atob(x) ||sh;\n",
+    });
+    expect(await run(n)).toEqual([]);
+  });
+
+  it('exec-base64 still fires for child_process style execs', async () => {
+    for (const l of [
+      "const b = atob(x); execSync(b);",
+      "const b = atob(x); cp.exec(b);",
+      "const b = atob(x); require('child_process').exec(b);",
+      "const b = atob(x); spawn('sh', ['-c', b]);",
+      "echo $X | base64 -d | sh",
+    ]) {
+      const n = await put('new', { 'a.js': l + '\n' });
+      expect((await run(n)).map((s) => s.id), l).toEqual(['exec-base64']);
+    }
+  });
+
   it('patternProducer maps ctx to input', async () => {
     const n = await put('new', { 'index.js': CASES['ci-token-read'] + '\n' });
     const sigs = await patternProducer({ eco: 'npm', target: { name: 'chalkk', to: '5.3.1' }, newDir: n });

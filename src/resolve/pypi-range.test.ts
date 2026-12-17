@@ -32,6 +32,7 @@ describe('resolvePypiVersion with specifiers', () => {
   it('keeps exact and latest behaviour', async () => {
     expect(await resolvePypiVersion('x', '1.2.3')).toBe('1.2.3');
     expect(await resolvePypiVersion('x', 'latest')).toBe('3.0');
+    expect(await resolvePypiVersion('x', '*')).toBe('3.0');
   });
   it('throws when nothing satisfies', async () => {
     await expect(resolvePypiVersion('x', '>=9')).rejects.toThrow(/satisfies/);

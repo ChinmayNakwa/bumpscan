@@ -22,7 +22,8 @@ function subpaths(exp: unknown): string[] {
   if (exp == null) return [];
   if (typeof exp === 'object' && !Array.isArray(exp)) {
     const keys = Object.keys(exp as object);
-    if (keys.some((k) => k.startsWith('.'))) return keys.filter((k) => k.startsWith('.'));
+    // a subpath whose value is null is explicitly blocked, i.e. not exported
+    if (keys.some((k) => k.startsWith('.'))) return keys.filter((k) => k.startsWith('.') && (exp as Record<string, unknown>)[k] !== null);
   }
   return ['.'];
 }
@@ -43,6 +44,34 @@ function covers(keys: string[], key: string): boolean {
 function hasCondition(exp: unknown, cond: string): boolean {
   if (exp == null || typeof exp !== 'object') return false;
   return Object.entries(exp as object).some(([k, v]) => k === cond || hasCondition(v, cond));
+}
+
+/** Can require() resolve this exports target? (.cjs always; .js/extensionless only outside type=module) */
+function requirableTarget(t: unknown, esmPkg: boolean): boolean {
+  if (typeof t === 'string') {
+    const ext = path.posix.extname(t);
+    return ext === '.cjs' || ((ext === '.js' || ext === '') && !esmPkg);
+  }
+  if (Array.isArray(t)) return t.some((x) => requirableTarget(x, esmPkg));
+  if (t && typeof t === 'object') {
+    for (const [k, v] of Object.entries(t as object)) {
+      if (k === 'require' || k === 'node') return true;
+      if (k === 'default' && requirableTarget(v, esmPkg)) return true;
+    }
+  }
+  return false;
+}
+
+/** Can require() load the package root from this exports value? */
+function requirableRoot(exp: unknown, esmPkg: boolean): boolean {
+  if (exp && typeof exp === 'object' && !Array.isArray(exp)) {
+    const keys = Object.keys(exp as object);
+    if (keys.some((k) => k.startsWith('.'))) {
+      const root = (exp as Record<string, unknown>)['.'];
+      return root === undefined ? true : requirableTarget(root, esmPkg);
+    }
+  }
+  return requirableTarget(exp, esmPkg);
 }
 
 /** Compares two package.json objects. Pure. Returns the changes as { id, title } pairs. */
@@ -71,7 +100,7 @@ export function diffManifests(oldPj: Pj, newPj: Pj): { id: string; title: string
 
   // require() support: with an exports map, an explicit 'require' condition; without one, anything that is not type=module
   const oldRequire = oldExp != null ? hasCondition(oldExp, 'require') || (!hasCondition(oldExp, 'import') && !oldEsm) : !oldEsm;
-  const newEsmOnly = newExp != null && !hasCondition(newExp, 'require') && (newEsm || hasCondition(newExp, 'import'));
+  const newEsmOnly = newExp != null && !requirableRoot(newExp, newEsm) && (newEsm || hasCondition(newExp, 'import'));
   if (oldRequire && newEsmOnly) out.push({ id: 'esm-only', title: "Now ESM-only: exports has no 'require' condition (require() will fail)" });
 
   const hasTypes = (p: Pj) => Boolean(p.types || p.typings || hasCondition(p.exports, 'types'));
