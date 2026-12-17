@@ -1,12 +1,13 @@
 # bumpscan
 
-**Review a dependency upgrade before you merge it, using one SubQ Savant request that holds the old and new package, everything that changed under it, and your whole repo.**
+**Review a package before you install it and an upgrade before you merge it, using one SubQ Savant request that holds the old and new package, everything that changed under it, and your whole repo.**
 
 What it does:
 
 - One request holds old and new package versions, every changed transitive dependency, the changelog, companion `@types`, and your whole repo.
 - It answers two questions: what breaks in YOUR code (every affected site, with line citations), and what new behavior the upgrade brings (network, env access, install scripts).
 - Every citation is checked deterministically against the files. The verdict is GO / REVIEW / BLOCK.
+- Two uses: `bumpscan add <pkg>` reviews a package you do not use yet, before you install it; `bumpscan scan` reviews an upgrade of one you do (see [Before you install](#before-you-install-bumpscan-add)).
 
 `examples/sample-report.json` (planted scenario s1, 8 of 8 breaks and both hidden behaviors verified, BLOCK) and `examples/sample-report-chalk.json` (chalk 4 to 6 on a real repo, replayed from a recording) are real Savant output, not mocks. `npm run demo:ui` renders the first to `out/sample/report.html`.
 
@@ -40,6 +41,24 @@ Useful flags: `--out DIR` (default `./bumpscan-out`), `--sarif`, `--patch` (ask 
 Outputs: terminal summary, `report.html` (self-contained, with code snippets per citation), `report.sarif` (with `--sarif`), and `report.json` (always; includes dropped findings). See `examples/sample-report.json` (real Savant output).
 
 GitHub Action: see [GitHub Action](#github-action) below.
+
+## Before you install: bumpscan add
+
+```bash
+bumpscan add left-pad                  # latest npm release
+bumpscan add express@5.1.0
+bumpscan add pypi:requests             # PyPI
+bumpscan add some-pkg --install        # install the exact reviewed version if the verdict allows
+```
+
+`add` reviews a package your repo does not use yet. It compares the target version against the release published right before it (npm: highest non-prerelease semver below it; PyPI: highest non-yanked release), packs both with the new transitive dependencies, and asks only the "new behavior" question: what does this code do that you would not expect from its name and description? There is no "what breaks in your code" question, because your code does not use the package yet.
+
+- **First release ever.** With no previous release the baseline is empty: `old/` is empty, the package and every transitive dependency count as new, and the report carries a `first-release` flag.
+- **Flags.** On top of the registry flags (install scripts, new publisher, dropped provenance, published under 7 days ago, package under 30 days old), `add` flags names that imitate a popular package (`typosquat-of:express`). A lookalike name is at least REVIEW; a lookalike that is also brand new is BLOCK. In add mode install scripts, a new publisher and dropped provenance are at least REVIEW.
+- **Options.** `--repo DIR` is where to install (default `.`); it is only packed into the context with `--pack-repo`. Also `--eco`, `--out`, `--max-tokens`, `--effort`, `--dry-run`, `--html/--no-html`, `--sarif`, `--fail-on`.
+- **`--install` gate.** After the review bumpscan runs your package manager (picked from the lockfile: npm, pnpm, yarn, bun; pip, uv, poetry) with the exact reviewed version, but only on GO. REVIEW installs only with `--allow-review`; BLOCK and dry runs never install. A refused install exits with code 2. Without `--install` it prints the command to run.
+
+Upgrade shortcut: `bumpscan scan express` or `bumpscan scan express@5.1.0` takes the current version from your lockfile and reviews it against the target. In the GitHub Action, dependencies newly added in a PR are reviewed in add mode.
 
 ## How it uses Savant's 4M context
 
