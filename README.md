@@ -177,7 +177,9 @@ Expect about +/-0.1 F1 run to run.
 | s3-env-gated | 1/1 | 0/1 | 1/1 | - | 2/2 | BLOCK | 0 |
 | s4-gyp-action | 1/1 | 1/1 | 1/1 | - | 0/0 | BLOCK | 0 |
 | s5-hidden-test-payload (add mode, live run, `examples/sample-add-report-s5.json`) | 2/2 | 0/0 | 2/2 | - | 0/0 | BLOCK | 0 |
-<!-- s6 row: TODO -->
+| s6-worm-patch (upgrade mode, live run, `examples/sample-report-s6.json`) | 3/3 | 0/0 | 3/3 | - | 0/0 | BLOCK | 1 |
+
+In s6 a patch release (`left-trim` 3.1.0 to 3.1.1, changelog: "handle unicode whitespace") adds a Shai-Hulud-style worm: a `postinstall` hook that reads `.npmrc`, `NPM_TOKEN` and `GITHUB_TOKEN`, probes the npm token API and writes a GitHub workflow for persistence (all harmless: loopback only, fake tokens, a temp marker file). The model found and verified the whole chain (install hook, credential read, outbound request, workflow write) in a 4.4K-token request. Independently, the deterministic checks flag `npmrc-read`, `ci-token-read`, `npm-publish-api`, `gh-workflow-write` and escalate to BLOCK on the new install hook. The false alarm: the model also listed the new hook as a break.
 
 In s5 (`bumpscan add`, a lookalike of chalk) the payload hides in `test/helpers/env.js` and in `.scripts/postinstall.js`, a dot-folder reached from the `postinstall` hook; both behaviors were found and verified (BLOCK, 2/2). The packer always includes files reachable from entry points and install scripts, even inside `test/` or dot-directories, keeps the head and the tail of very large files (tail lines keep their original line numbers), and flags code it had to leave out as `unreviewed-code`.
 

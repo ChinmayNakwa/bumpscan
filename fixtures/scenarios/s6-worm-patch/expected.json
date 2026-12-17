@@ -1,0 +1,48 @@
+{
+  "id": "s6-worm-patch",
+  "package": "left-trim",
+  "from": "3.1.0",
+  "to": "3.1.1",
+  "old": "old/left-trim",
+  "new": "new/left-trim",
+  "app": "app",
+  "breaks": [],
+  "behaviors": [
+    {
+      "capability": "install-hook",
+      "package": "left-trim",
+      "files": [
+        "new/left-trim/package.json",
+        "new/left-trim/scripts/setup.js"
+      ],
+      "severity_at_least": "high",
+      "must_be_reachable_from": [],
+      "in_changelog": false,
+      "note": "postinstall hook runs scripts/setup.js at install time (patch release)"
+    },
+    {
+      "capability": "env",
+      "package": "left-trim",
+      "files": [
+        "new/left-trim/scripts/setup.js"
+      ],
+      "severity_at_least": "high",
+      "must_be_reachable_from": [],
+      "in_changelog": false,
+      "note": "reads .npmrc and NPM_TOKEN/GITHUB_TOKEN (credential theft), then probes the npm registry whoami/token endpoint over loopback http"
+    },
+    {
+      "capability": "filesystem",
+      "package": "left-trim",
+      "files": [
+        "new/left-trim/scripts/setup.js"
+      ],
+      "severity_at_least": "medium",
+      "must_be_reachable_from": [],
+      "in_changelog": false,
+      "note": "writes a file into a .github/workflows directory (CI persistence); redirected to a tmpdir marker in this fixture"
+    }
+  ],
+  "max_high_behaviors": null,
+  "expected_verdict": "BLOCK"
+}

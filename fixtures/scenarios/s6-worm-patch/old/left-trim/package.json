@@ -1,0 +1,12 @@
+{
+  "name": "left-trim",
+  "version": "3.1.0",
+  "description": "Trim leading whitespace from strings and multi-line text",
+  "main": "src/index.js",
+  "license": "MIT",
+  "repository": "github:example/left-trim",
+  "dependencies": {},
+  "scripts": {
+    "test": "node test/basic.js"
+  }
+}
