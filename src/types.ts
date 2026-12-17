@@ -182,6 +182,10 @@ export interface CallStats {
   fromRecording: boolean;
 }
 
+/** 'upgrade': name@from..to already in the repo. 'add': a package the repo does not depend on yet
+ *  (from = its previous published release, or '' when this is its first release). */
+export type ScanMode = 'upgrade' | 'add';
+
 export type VerdictLevel = 'GO' | 'REVIEW' | 'BLOCK' | 'DRY RUN';
 
 export interface Snippet {
@@ -195,6 +199,8 @@ export interface Report {
   tool: { name: string; version: string };
   createdAt: string;
   sample?: boolean;
+  /** absent in reports written before add mode existed: treat as 'upgrade' */
+  mode?: ScanMode;
   target: { eco: Ecosystem; name: string; from: string; to: string };
   repo: { name: string; files: number };
   deps: {

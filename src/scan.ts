@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import type {
   BehaviorFinding,
@@ -8,18 +9,20 @@ import type {
   PkgFlags,
   Report,
   ResolvedPkg,
+  ScanMode,
   Tree,
 } from './types.js';
 import type { UpgradeSpec } from './resolve/spec.js';
 import { diffTrees } from './resolve/diff.js';
+import { typosquatOf } from './resolve/typosquat.js';
 import { resolveNpmTree, resolveNpmVersion, npmFlags } from './resolve/npm.js';
-import { resolvePypiTrees, resolvePypiVersion, pypiFlags } from './resolve/pypi.js';
+import { resolvePypiTree, resolvePypiTrees, resolvePypiVersion, pypiFlags } from './resolve/pypi.js';
 import { resolveLocalTree } from './resolve/local.js';
 import { resolveCompanion, type CompanionTypes } from './resolve/companion.js';
 import { fetchPkg } from './fetch/fetcher.js';
 import { pack } from './pack/packer.js';
 import { callSavant } from './llm/savant.js';
-import { SYSTEM_PROMPT, behaviorTask, breakageTask } from './llm/prompts.js';
+import { SYSTEM_PROMPT, addBehaviorTask, behaviorTask, breakageTask } from './llm/prompts.js';
 import { BEHAVIOR_SCHEMA, BREAKAGE_SCHEMA } from './llm/schema.js';
 import { buildSnippets, verifyBehaviors, verifyBreaks } from './verify/verifier.js';
 import { computeVerdict } from './report/verdict.js';
@@ -43,6 +46,8 @@ export interface ScanOptions {
   typesTo?: string;
   /** npm only: set false to skip the companion @types upgrade */
   companionTypes?: boolean;
+  /** default 'upgrade'. 'add': spec.from is the previous release or '' (no previous release: empty baseline) */
+  mode?: ScanMode;
   /** run tsc on the patched temp copy */
   typecheck?: boolean;
   log?: (msg: string) => void;
@@ -96,6 +101,14 @@ async function resolveTrees(opts: ScanOptions, log: (m: string) => void): Promis
     return { from: oldTree.root.version, to: newTree.root.version, oldTree, newTree };
   }
   const resolveVersion = spec.eco === 'npm' ? resolveNpmVersion : resolvePypiVersion;
+  if (opts.mode === 'add' && spec.from === '') {
+    // first release ever: empty baseline, nothing to resolve or fetch on the old side
+    const to = await resolveVersion(spec.name, spec.to);
+    log(`resolved ${spec.name} ${to} (no previous release)`);
+    const newTree = spec.eco === 'npm' ? await resolveNpmTree(spec.name, to) : await resolvePypiTree(spec.name, to);
+    const root: ResolvedPkg = { eco: spec.eco, name: spec.name, version: '' };
+    return { from: '', to, oldTree: { root, pkgs: new Map(), notes: [] }, newTree };
+  }
   const [from, to] = await Promise.all([resolveVersion(spec.name, spec.from), resolveVersion(spec.name, spec.to)]);
   log(`resolved ${spec.name} ${from} -> ${to}`);
   const [oldTree, newTree] =
@@ -121,10 +134,17 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
   const flagFn = async (p: ResolvedPkg, prev?: string): Promise<PkgFlags> =>
     spec.eco === 'npm' ? npmFlags(p.name, p.version, prev) : spec.eco === 'pypi' ? pypiFlags(p.name, p.version, prev) : localFlags(p, prev === undefined);
   const flagged = [
-    { p: newTree.root, prev: oldTree.root.version },
+    { p: newTree.root, prev: oldTree.root.version || undefined },
     ...diff.added.map((p) => ({ p, prev: undefined as string | undefined })),
   ];
-  const flags = (await mapLimit(flagged, 6, (x) => flagFn(x.p, x.prev))).filter((f) => f.flags.length > 0);
+  const allFlags = await mapLimit(flagged, 6, (x) => flagFn(x.p, x.prev));
+  if (opts.mode === 'add') {
+    const rootFlags = allFlags[0];
+    const squat = typosquatOf(spec.eco, name);
+    if (squat) rootFlags.flags.push(`typosquat-of:${squat}`);
+    if (from === '') rootFlags.flags.push('first-release');
+  }
+  const flags = allFlags.filter((f) => f.flags.length > 0);
 
   // companion @types/<pkg> upgrade (npm only)
   let companion: CompanionTypes | undefined;
@@ -152,7 +172,14 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
   }
 
   log('fetching packages');
-  const [oldDir, newDir] = await Promise.all([fetchPkg(oldTree.root), fetchPkg(newTree.root)]);
+  const emptyBaseline = opts.mode === 'add' && from === '';
+  const tmpDirs: string[] = [];
+  const mkEmpty = async () => {
+    const d = await fs.mkdtemp(path.join(os.tmpdir(), 'bumpscan-empty-'));
+    tmpDirs.push(d);
+    return d;
+  };
+  const [oldDir, newDir] = await Promise.all([emptyBaseline ? mkEmpty() : fetchPkg(oldTree.root), fetchPkg(newTree.root)]);
   const tryFetch = async (p: ResolvedPkg): Promise<string | undefined> => {
     try {
       return await fetchPkg(p);
@@ -210,12 +237,14 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
     fullOld: opts.fullOld,
     flags,
   });
+  await Promise.all(tmpDirs.map((d) => fs.rm(d, { recursive: true, force: true })));
   log(`packed ${ctx.files.length} files, ~${ctx.totalTokens} tokens (${ctx.excluded.length} excluded)`);
 
   const target = { eco: spec.eco, name, from, to };
   const report: Report = {
     tool: { name: 'bumpscan', version: TOOL_VERSION },
     createdAt: new Date().toISOString(),
+    mode: opts.mode ?? 'upgrade',
     target,
     repo: { name: path.basename(path.resolve(opts.repoDir)), files: ctx.files.filter((f) => f.section === 'repo').length },
     deps: {
@@ -270,7 +299,7 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
   if (want.behavior) {
     log('call B: new behavior');
     const r = await callSavant<{ summary: string; findings: BehaviorFinding[] }>({
-      ...base, label: 'behavior', task: behaviorTask(target), schemaName: 'behavior', schema: BEHAVIOR_SCHEMA,
+      ...base, label: 'behavior', task: opts.mode === 'add' ? addBehaviorTask(target) : behaviorTask(target), schemaName: 'behavior', schema: BEHAVIOR_SCHEMA,
     });
     rawBehaviors = r.data.findings ?? [];
     report.summary.behavior = r.data.summary ?? '';
@@ -286,7 +315,7 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
   }
   report.behaviors = verifyBehaviors(rawBehaviors, ctx);
   report.snippets = buildSnippets(report.breaks, report.behaviors, ctx);
-  report.verdict = computeVerdict(report.breaks, report.behaviors);
+  report.verdict = computeVerdict(report.breaks, report.behaviors, { flags, mode: opts.mode });
 
   const patchable = report.breaks.filter((b) => b.status !== 'dropped').map((b) => b.finding);
   if (want.patch && patchable.length) {

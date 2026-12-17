@@ -2,7 +2,11 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { parseSpec } from './resolve/spec.js';
+import { spawn } from 'node:child_process';
+import { parseAddSpec, parseSpec } from './resolve/spec.js';
+import { installedVersion } from './resolve/installed.js';
+import { scanAdd } from './add.js';
+import { installCommand, mayInstall } from './install.js';
 import { scan } from './scan.js';
 import { formatTerminal } from './report/terminal.js';
 import { toSarif } from './report/sarif.js';
@@ -10,12 +14,22 @@ import { renderHtml } from './report/html.js';
 import { runEval } from './eval/runner.js';
 import type { Ecosystem, Report } from './types.js';
 
-const HELP = `bumpscan - review a dependency upgrade before you merge it
+const HELP = `bumpscan - review a package before you install it, and an upgrade before you merge it
 
 Usage:
+  bumpscan add <pkg>[@version] [options]   review a new package before installing (npm; pypi: prefix for PyPI)
   bumpscan scan <spec> [options]        e.g. express@4.21.2..5.1.0   pypi:requests@2.31.0..2.32.3
+                                        or express / express@5.1.0 (from = the version this repo uses now)
   bumpscan render <report.json> [--out DIR]
   bumpscan eval [cases.json] [--cases id,id] [--baselines b1,b2] [--out DIR] [--resume] [--reverify] [--force] [--dry-run]
+
+add options:
+  --repo DIR          where to install (default .); only packed into the context with --pack-repo
+  --pack-repo         also pack that repo into the context (default off)
+  --eco npm|pypi, --out, --max-tokens, --effort, --dry-run, --html/--no-html, --sarif, --fail-on as for scan
+  --install           after the review, install the exact reviewed version if the verdict allows (GO)
+  --allow-review      with --install, also install on REVIEW (never on BLOCK)
+  Exit code 2 when --install is refused because of the verdict.
 
 scan options:
   --repo DIR          repository to analyse (default .)
@@ -80,7 +94,16 @@ async function cmdScan(argv: string[]): Promise<number> {
   if (!['npm', 'pypi', 'local'].includes(values.eco!)) throw new Error(`bad --eco ${values.eco}`);
   if (values.effort && !['low', 'high', 'max'].includes(values.effort)) throw new Error(`bad --effort ${values.effort}`);
   if (values['fail-on'] && !['block', 'review'].includes(values['fail-on'])) throw new Error(`bad --fail-on ${values['fail-on']}`);
-  const spec = parseSpec(positionals[0], values.eco as Ecosystem);
+  let spec;
+  if (positionals[0].includes('..')) spec = parseSpec(positionals[0], values.eco as Ecosystem);
+  else {
+    // upgrade shortcut: from = the version this repo uses now
+    const a = parseAddSpec(positionals[0], values.eco as Ecosystem);
+    if (a.eco === 'local') throw new Error('the upgrade shortcut needs npm or pypi; use --old/--new for local');
+    const from = await installedVersion(a.eco, a.name, values.repo!);
+    if (!from) throw new Error(`${a.name} is not a dependency of this repo; use \`bumpscan add ${a.name}\` to review it before installing`);
+    spec = { eco: a.eco, name: a.name, from, to: a.version };
+  }
   if (spec.eco === 'local' && (!values.old || !values.new)) throw new Error('--eco local needs --old and --new');
 
   const { report } = await scan({
@@ -99,27 +122,31 @@ async function cmdScan(argv: string[]): Promise<number> {
     log,
   });
 
-  const out = path.resolve(values.out!);
+  await writeOutputs(report, { out: values.out!, html: values.html && !values['no-html'], sarif: values.sarif, patch: values.patch });
+  return exitFor(report, values['fail-on']);
+}
+
+async function writeOutputs(report: Report, o: { out: string; html: boolean; sarif: boolean; patch?: boolean }): Promise<void> {
+  const out = path.resolve(o.out);
   await fs.mkdir(out, { recursive: true });
   const written = [path.join(out, 'report.json')];
   await fs.writeFile(written[0], JSON.stringify(report, null, 2));
-  if (values.html && !values['no-html']) {
+  if (o.html) {
     written.push(path.join(out, 'report.html'));
     await fs.writeFile(written[1], await renderHtml(report));
   }
-  if (values.sarif) {
+  if (o.sarif) {
     const p = path.join(out, 'report.sarif');
     await fs.writeFile(p, JSON.stringify(toSarif(report), null, 2));
     written.push(p);
   }
-  if (values.patch && report.patch?.diff) {
+  if (o.patch && report.patch?.diff) {
     const p = path.join(out, 'fix.patch');
     await fs.writeFile(p, report.patch.diff);
     written.push(p);
   }
   console.log(formatTerminal(report));
   log(`wrote ${written.join(', ')}`);
-  return exitFor(report, values['fail-on']);
 }
 
 function exitFor(report: Report, failOn?: string): number {
@@ -127,6 +154,67 @@ function exitFor(report: Report, failOn?: string): number {
   if (failOn === 'block' && lvl === 'BLOCK') return 2;
   if (failOn === 'review' && (lvl === 'BLOCK' || lvl === 'REVIEW')) return 2;
   return 0;
+}
+
+async function cmdAdd(argv: string[]): Promise<number> {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: {
+      repo: { type: 'string', default: '.' },
+      'pack-repo': { type: 'boolean', default: false },
+      eco: { type: 'string', default: 'npm' },
+      out: { type: 'string', default: './bumpscan-out' },
+      'max-tokens': { type: 'string' },
+      effort: { type: 'string' },
+      'dry-run': { type: 'boolean', default: false },
+      install: { type: 'boolean', default: false },
+      'allow-review': { type: 'boolean', default: false },
+      html: { type: 'boolean', default: true },
+      'no-html': { type: 'boolean', default: false },
+      sarif: { type: 'boolean', default: false },
+      'fail-on': { type: 'string' },
+      help: { type: 'boolean', short: 'h', default: false },
+    },
+  });
+  if (values.help) {
+    console.log(HELP);
+    return 0;
+  }
+  if (!positionals[0]) throw new Error('missing <pkg>, e.g. express or pypi:requests@2.32.3');
+  if (!['npm', 'pypi'].includes(values.eco!)) throw new Error(`bad --eco ${values.eco}`);
+  if (values.effort && !['low', 'high', 'max'].includes(values.effort)) throw new Error(`bad --effort ${values.effort}`);
+  if (values['fail-on'] && !['block', 'review'].includes(values['fail-on'])) throw new Error(`bad --fail-on ${values['fail-on']}`);
+  const spec = parseAddSpec(positionals[0], values.eco as Ecosystem);
+  const { report } = await scanAdd({
+    spec,
+    repoDir: values['pack-repo'] ? values.repo! : undefined,
+    maxTokens: values['max-tokens'] ? Number(values['max-tokens']) : undefined,
+    effort: values.effort as 'low' | 'high' | 'max' | undefined,
+    dryRun: values['dry-run'],
+    log,
+  });
+  await writeOutputs(report, { out: values.out!, html: values.html && !values['no-html'], sarif: values.sarif });
+
+  const { eco, name, to } = report.target;
+  const ic = await installCommand(eco, name, to, path.resolve(values.repo!));
+  const level = report.verdict.level;
+  if (values.install) {
+    if (!mayInstall(level, values['allow-review'])) {
+      console.log(`not installing: verdict ${level}${level === 'REVIEW' ? ' (use --allow-review to install anyway)' : ''}`);
+      return 2;
+    }
+    console.log(`install: ${ic.display}`);
+    const code = await new Promise<number>((resolve, reject) => {
+      const c = spawn(ic.cmd, ic.args, { cwd: path.resolve(values.repo!), stdio: 'inherit' });
+      c.on('error', reject);
+      c.on('close', (n) => resolve(n ?? 1));
+    });
+    if (code !== 0) return 1;
+  } else if (level === 'GO' || level === 'REVIEW') {
+    console.log(`to install: ${ic.display}`);
+  }
+  return exitFor(report, values['fail-on']);
 }
 
 async function cmdRender(argv: string[]): Promise<number> {
@@ -183,6 +271,7 @@ async function main(): Promise<number> {
     console.log(HELP);
     return 0;
   }
+  if (cmd === 'add') return cmdAdd(rest);
   if (cmd === 'scan') return cmdScan(rest);
   if (cmd === 'render') return cmdRender(rest);
   if (cmd === 'eval') return cmdEval(rest);

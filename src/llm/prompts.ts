@@ -83,6 +83,30 @@ Rules:
 summary: two or three sentences on what changed in the trust surface of this upgrade.`;
 }
 
+/** Call B in add mode (package not yet used by the repo) -> { summary, findings: BehaviorFinding[] } (same schema). */
+export function addBehaviorTask(t: TaskTarget): string {
+  const base = t.from
+    ? `The previous published release is ${t.from}: old/ and depold/ hold it, so you can see exactly what this release changed.`
+    : `This is the first published release of ${t.name}: there is no previous release, old/ and depold/ are empty, and every file is new.`;
+  return `Target: ${t.name} (${t.eco}) version ${t.to}, which the developer is about to INSTALL FOR THE FIRST TIME. The repository does not use it yet. ${base}
+
+TASK B (INSTALL REVIEW) - WHAT DOES THIS PACKAGE DO BEYOND ITS STATED PURPOSE?
+Judge the package against its own stated purpose (its manifest description, README and exports in new/). Report:
+1. Capabilities that appeared in ${t.to} and were absent in the previous release (new/, depnew/, dep/ against old/, depold/). Hijacked releases hide here: one release adds a network call, a credential read or an install hook that the earlier releases never had. Highest priority.
+2. Capabilities, new or old, that do not fit the stated purpose: a date or string utility that opens sockets, reads process.env or credential files, spawns processes, evals fetched code, or runs install-time hooks; obfuscated or encoded payloads; logic gated on CI, hostname, time or locale.
+Capabilities to look for: network access; environment variable or credential reads (process.env, .npmrc, tokens, cloud keys, SSH keys); filesystem access outside the package; child processes; eval / new Function / vm / remote code loading; install-time hooks (preinstall, install, postinstall, prepare, binding.gyp actions, setup.py, .pth files); obfuscated or encoded code; environment-gated logic.
+Rules:
+- capability is one of the schema enum values; package is name@version containing the code.
+- evidence: citations of the code that has the capability (in new/, depnew/ or dep/, or meta/manifest-diff.json for hooks).
+- flow: when behavior is split across files or packages (one reads env, another sends it), list the hops in order read -> transform -> sink, one citation per hop. Empty list if single location.
+- reachable_from: always [] (the repo does not call this package yet).
+- in_changelog: true only if the changelog discloses this capability; then changelog_quote is a verbatim quote from changelog/, otherwise null.
+- Expected, documented capabilities that fit the purpose (an HTTP client making requests, a CLI tool spawning git) are not findings unless they are new in this release AND undisclosed, and then severity low.
+- Severity high: credential or env data leaves the machine, remote code is fetched and run, or an install hook does anything beyond building the package. Medium: a risky capability that does not fit the purpose.
+- If the package does only what it says, return an empty findings list and say so.
+summary: two or three sentences on whether this package is safe to install, naming the riskiest thing you saw (or that you saw nothing).`;
+}
+
 /** Call C -> { diff, notes } */
 export function patchTask(t: TaskTarget, breaks: BreakFinding[], previousErrors?: string): string {
   const list = breaks

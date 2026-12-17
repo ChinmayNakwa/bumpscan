@@ -48,3 +48,26 @@ describe('dry run', () => {
     expect(txt).not.toMatch(/\bGO\b/);
   });
 });
+
+describe('computeVerdict with flags/mode', () => {
+  const pf = (...flags: string[]) => [{ name: 'evil', version: '1.0.0', flags }];
+  it('unchanged without opts', () => {
+    expect(computeVerdict([], [], {}).level).toBe('GO');
+  });
+  it('typosquat is REVIEW in any mode', () => {
+    expect(computeVerdict([], [], { flags: pf('typosquat-of:express') }).level).toBe('REVIEW');
+    expect(computeVerdict([], [], { flags: pf('typosquat-of:express'), mode: 'add' }).level).toBe('REVIEW');
+  });
+  it('typosquat + brand-new is BLOCK in add mode', () => {
+    const v = computeVerdict([], [], { flags: pf('typosquat-of:express', 'first-release'), mode: 'add' });
+    expect(v.level).toBe('BLOCK');
+    expect(v.reasons[0]).toContain('evil@1.0.0');
+    expect(computeVerdict([], [], { flags: pf('typosquat-of:express', 'new-package<30d'), mode: 'add' }).level).toBe('BLOCK');
+  });
+  it('install scripts, new publisher, dropped provenance: REVIEW in add mode only', () => {
+    for (const f of ['postinstall-script', 'preinstall-script', 'install-script', 'new-publisher:bob', 'provenance-dropped']) {
+      expect(computeVerdict([], [], { flags: pf(f), mode: 'add' }).level).toBe('REVIEW');
+      expect(computeVerdict([], [], { flags: pf(f), mode: 'upgrade' }).level).toBe('GO');
+    }
+  });
+});

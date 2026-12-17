@@ -1,4 +1,4 @@
-import type { BehaviorFinding, BreakFinding, Capability, Checked, VerdictLevel } from '../types.js';
+import type { BehaviorFinding, BreakFinding, Capability, Checked, PkgFlags, ScanMode, VerdictLevel } from '../types.js';
 
 /**
  * Ignores 'dropped'.
@@ -12,6 +12,7 @@ const RISKY: Capability[] = ['network', 'env', 'process', 'eval', 'install-hook'
 export function computeVerdict(
   breaks: Checked<BreakFinding>[],
   behaviors: Checked<BehaviorFinding>[],
+  opts: { flags?: PkgFlags[]; mode?: ScanMode } = {},
 ): { level: VerdictLevel; reasons: string[] } {
   const block: string[] = [];
   const review: string[] = [];
@@ -31,6 +32,23 @@ export function computeVerdict(
     if (b.status === 'dropped') continue;
     if (b.status === 'verified') review.push(`${b.id}: likely break at ${b.finding.user_site.path}:${b.finding.user_site.start}: ${b.finding.title}`);
     else review.push(`${b.id}: possible break needs a manual look: ${b.finding.title}`);
+  }
+  const addMode = opts.mode === 'add';
+  const typo = (f: PkgFlags) => f.flags.find((x) => x.startsWith('typosquat-of:'));
+  for (const pf of opts.flags ?? []) {
+    const id = `${pf.name}@${pf.version}`;
+    const t = typo(pf);
+    if (t) {
+      const young = pf.flags.includes('new-package<30d') || pf.flags.includes('first-release');
+      if (addMode && young) block.push(`${id} looks like a typosquat of ${t.slice('typosquat-of:'.length)} and is a brand-new package`);
+      else review.push(`${id} has a name very close to the popular package ${t.slice('typosquat-of:'.length)}: check it is the one you meant`);
+    }
+    if (!addMode) continue;
+    for (const fl of pf.flags) {
+      if (/^(pre|post)?install-script$/.test(fl)) review.push(`${id} runs a ${fl.replace('-script', '')} script when installed`);
+      else if (fl.startsWith('new-publisher:')) review.push(`${id} was published by a new maintainer (${fl.slice('new-publisher:'.length)})`);
+      else if (fl === 'provenance-dropped') review.push(`${id} dropped its build provenance attestation`);
+    }
   }
   if (block.length) return { level: 'BLOCK', reasons: [...block, ...review] };
   if (review.length) return { level: 'REVIEW', reasons: review };
