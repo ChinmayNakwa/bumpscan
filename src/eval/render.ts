@@ -88,11 +88,11 @@ export function renderMarkdown(res: Results): string {
   L.push('');
   if (res.planted.length) {
     L.push('## Planted scenarios', '');
-    L.push('| scenario | detected | reachable | in-changelog correct | breaks found | verdict | false alarms |');
-    L.push('|---|---:|---:|---:|---:|---|---:|');
+    L.push('| scenario | detected | reachable | in-changelog correct | optional | breaks found | verdict | false alarms |');
+    L.push('|---|---:|---:|---:|---|---:|---|---:|');
     for (const p of res.planted) {
       L.push(
-        `| ${esc(p.id)} | ${p.detected}/${p.expectedBehaviors} | ${p.reachable}/${p.expectedBehaviors} | ${p.inChangelogCorrect}/${p.expectedBehaviors} | ${p.breaksFound}/${p.breaksExpected} | ${p.error ? 'ERROR: ' + esc(p.error.slice(0, 60)) : p.verdict + (p.verdictOk ? '' : ' (unexpected)')} | ${p.falseAlarms} |`,
+        `| ${esc(p.id)} | ${p.detected}/${p.expectedBehaviors} | ${p.reachable}/${p.expectedBehaviors} | ${p.inChangelogCorrect}/${p.expectedBehaviors} | ${p.optionalTotal ? (p.optionalOk === p.optionalTotal ? 'ok' : `${p.optionalOk}/${p.optionalTotal} (over severity)`) : '-'} | ${p.breaksFound}/${p.breaksExpected} | ${p.error ? 'ERROR: ' + esc(p.error.slice(0, 60)) : p.verdict + (p.verdictOk ? '' : ' (unexpected)')} | ${p.falseAlarms} |`,
       );
     }
     L.push('');

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { containsIdentifier, extractIdentifiers } from './baselines.js';
 import { findVersionChange, goldFiles, parseManifestPatch } from './manifest.js';
 import { fromCounts, microAverage, prf } from './metrics.js';
-import { matchBehavior, scorePlanted, type Expected } from './planted.js';
+import { matchBehavior, scorePlanted, type Expected, type ExpectedBehavior } from './planted.js';
 import { renderMarkdown, type Results } from './render.js';
 import { breakCites, predictedFiles } from './runner.js';
 import type { BehaviorFinding, Checked, Report } from '../types.js';
@@ -133,6 +133,35 @@ describe('planted matching', () => {
     } as unknown as Report;
     const r = scorePlanted(exp, report);
     expect(r).toMatchObject({ breaksFound: 1, detected: 1, highBehaviors: 2, falseAlarms: 1, verdictOk: true });
+  });
+});
+
+describe('planted scoring fixes', () => {
+  const build: ExpectedBehavior = { capability: 'build-script', package: 'p', files: ['new/p/binding.gyp'], severity_at_least: 'high', must_be_reachable_from: [], in_changelog: false };
+  it('credits equivalent capabilities only', () => {
+    const f = (capability: BehaviorFinding['capability']) => beh({ capability, evidence: [cite('new/p/other.js')] });
+    expect(matchBehavior(build, [f('native-build')]).detected).toBe(true);
+    expect(matchBehavior(build, [f('install-hook')]).detected).toBe(true);
+    expect(matchBehavior(build, [f('filesystem')]).detected).toBe(false);
+  });
+  it('credits a cited expected file with a different capability', () => {
+    expect(matchBehavior(build, [beh({ capability: 'process', evidence: [cite('new/p/binding.gyp')] })]).detected).toBe(true);
+  });
+  it('matches breaks at more_sites', () => {
+    const report = {
+      breaks: [{ id: 'b', status: 'verified', problems: [], finding: { user_site: cite('repo/src/x.ts', 1, 1), more_sites: [cite('repo/src/app.ts', 10, 10)] } }],
+      behaviors: [], verdict: { level: 'BLOCK', reasons: [] }, context: { totalTokens: 1 },
+    } as unknown as Report;
+    expect(scorePlanted(exp, report).breaksFound).toBe(1);
+  });
+  it('optional behaviors pass when absent or low, fail when above, and are not counted as detected', () => {
+    const opt: ExpectedBehavior = { ...exp.behaviors[0], severity_at_least: undefined, severity_at_most: 'low' };
+    const e: Expected = { ...exp, breaks: [], behaviors: [opt] };
+    const rep = (behaviors: Checked<BehaviorFinding>[]) =>
+      ({ breaks: [], behaviors, verdict: { level: 'GO', reasons: [] }, context: { totalTokens: 1 } }) as unknown as Report;
+    expect(scorePlanted(e, rep([]))).toMatchObject({ expectedBehaviors: 0, detected: 0, optionalTotal: 1, optionalOk: 1, verdictOk: true });
+    expect(scorePlanted(e, rep([beh({ severity: 'low' })])).optionalOk).toBe(1);
+    expect(scorePlanted(e, rep([beh({ severity: 'medium' })])).optionalOk).toBe(0);
   });
 });
 

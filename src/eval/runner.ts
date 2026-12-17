@@ -59,6 +59,8 @@ export async function runEval(opts: {
   /** per-case wall-clock limit (default BUMPSCAN_CASE_TIMEOUT_MS or 45 min) */
   caseTimeoutMs?: number;
   planted?: boolean;
+  /** skip all cases, run only the planted scenarios */
+  plantedOnly?: boolean;
   /** resolve, fetch and pack only: no model calls, no baselines */
   dryRun?: boolean;
   scenariosDir?: string;
@@ -82,7 +84,7 @@ export async function runEval(opts: {
     await fs.writeFile(path.join(opts.outDir, 'results.md'), renderMarkdown(results));
   };
 
-  for (const c of cases) {
+  for (const c of opts.plantedOnly ? [] : cases) {
     if (opts.only?.length && !opts.only.includes(c.id)) continue;
     const prev = results.cases.find((r) => r.id === c.id);
     if (prev && !prev.error && !opts.force && !opts.reverify && !(opts.dryRun && prev.systems.bumpscan?.tokens === undefined)) {
@@ -117,7 +119,7 @@ export async function runEval(opts: {
   }
 
   if (opts.planted !== false && !opts.only?.length) {
-    results.planted = await runPlanted(opts.scenariosDir, log);
+    results.planted = await runPlanted(opts.scenariosDir, log, opts.outDir);
   }
   await save();
 }
