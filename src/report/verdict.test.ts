@@ -20,6 +20,12 @@ describe('computeVerdict', () => {
   it('BLOCK on verified high behavior', () => {
     expect(computeVerdict([], [H('verified', { severity: 'high' })]).level).toBe('BLOCK');
   });
+  it('high behavior with capability other is REVIEW, high network stays BLOCK', () => {
+    const r = computeVerdict([], [H('verified', { severity: 'high', capability: 'other' })]);
+    expect(r.level).toBe('REVIEW');
+    expect(r.reasons[0]).toMatch(/high-impact change/);
+    expect(computeVerdict([], [H('verified', { severity: 'high', capability: 'network' })]).level).toBe('BLOCK');
+  });
   it('BLOCK on undisclosed medium risky capability, REVIEW if disclosed or filesystem', () => {
     expect(computeVerdict([], [H('verified', { severity: 'medium' })]).level).toBe('BLOCK');
     expect(computeVerdict([], [H('verified', { severity: 'medium', in_changelog: true })]).level).toBe('REVIEW');
