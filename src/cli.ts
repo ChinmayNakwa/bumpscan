@@ -4,6 +4,9 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { spawn } from 'node:child_process';
 import { parseAddSpec, parseSpec } from './resolve/spec.js';
+import { resolveNpmVersion } from './resolve/npm.js';
+import { resolvePypiVersion } from './resolve/pypi.js';
+import { shortcutFrom } from './resolve/shortcut.js';
 import { installedVersion } from './resolve/installed.js';
 import { scanAdd } from './add.js';
 import { installCommand, mayInstall } from './install.js';
@@ -102,7 +105,13 @@ async function cmdScan(argv: string[]): Promise<number> {
     if (a.eco === 'local') throw new Error('the upgrade shortcut needs npm or pypi; use --old/--new for local');
     const from = await installedVersion(a.eco, a.name, values.repo!);
     if (!from) throw new Error(`${a.name} is not a dependency of this repo; use \`bumpscan add ${a.name}\` to review it before installing`);
-    spec = { eco: a.eco, name: a.name, from, to: a.version };
+    spec = { eco: a.eco, name: a.name, from: shortcutFrom(a.eco, a.name, from), to: a.version };
+    const resolve = a.eco === 'npm' ? resolveNpmVersion : resolvePypiVersion;
+    const [rf, rt] = await Promise.all([resolve(spec.name, spec.from), resolve(spec.name, spec.to)]);
+    if (rf === rt) {
+      console.log(`${a.name} is already at ${a.version === 'latest' ? 'the latest version' : 'version'} ${rt}; nothing to review`);
+      return 0;
+    }
   }
   if (spec.eco === 'local' && (!values.old || !values.new)) throw new Error('--eco local needs --old and --new');
 

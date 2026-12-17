@@ -179,7 +179,10 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
     tmpDirs.push(d);
     return d;
   };
-  const [oldDir, newDir] = await Promise.all([emptyBaseline ? mkEmpty() : fetchPkg(oldTree.root), fetchPkg(newTree.root)]);
+  const compExtra: { name: string; from: string; to: string }[] = [];
+  let oldDir!: string, newDir!: string, ctx!: PackedContext;
+  try {
+  [oldDir, newDir] = await Promise.all([emptyBaseline ? mkEmpty() : fetchPkg(oldTree.root), fetchPkg(newTree.root)]);
   const tryFetch = async (p: ResolvedPkg): Promise<string | undefined> => {
     try {
       return await fetchPkg(p);
@@ -198,7 +201,6 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
   // companion packages go into the dep sections, flagged; skip anything the main diff already covers
   const compChanged: { name: string; oldVersion: string; newVersion: string; oldDir: string; newDir: string; companion: true }[] = [];
   const compAdded: { name: string; version: string; dir: string; companion: true }[] = [];
-  const compExtra: { name: string; from: string; to: string }[] = [];
   if (companion && companionDiff && companionTrees) {
     const covered = new Set([...diff.changed.map((c) => `${c.name}@${c.new.version}`), ...diff.added.map((p) => `${p.name}@${p.version}`)]);
     const pairs = [
@@ -221,7 +223,7 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
   }
 
   log('packing context');
-  const ctx = await pack({
+  ctx = await pack({
     target: { eco: spec.eco, name, from, to },
     oldDir,
     newDir,
@@ -237,7 +239,9 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
     fullOld: opts.fullOld,
     flags,
   });
-  await Promise.all(tmpDirs.map((d) => fs.rm(d, { recursive: true, force: true })));
+  } finally {
+    await Promise.all(tmpDirs.map((d) => fs.rm(d, { recursive: true, force: true })));
+  }
   log(`packed ${ctx.files.length} files, ~${ctx.totalTokens} tokens (${ctx.excluded.length} excluded)`);
 
   const target = { eco: spec.eco, name, from, to };

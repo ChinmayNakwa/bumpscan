@@ -1,4 +1,5 @@
 import type { Report } from '../types.js';
+import { normalizePypiName } from '../resolve/spec.js';
 
 /** One-line human explanations for the deterministic registry flags. */
 const EXPLAIN: Record<string, string> = {
@@ -26,8 +27,9 @@ export function explainFlag(flag: string): string | undefined {
 /** Flags attached to the reviewed package itself (add mode: this is what the user is about to install). */
 export function targetFlags(r: Pick<Report, 'target' | 'deps'>): string[] {
   const out: string[] = [];
+  const norm = (n: string) => (r.target.eco === 'pypi' ? normalizePypiName(n) : n);
   for (const f of r.deps.flags ?? []) {
-    if (f.name === r.target.name && (!f.version || f.version === r.target.to)) for (const x of f.flags) if (!out.includes(x)) out.push(x);
+    if (norm(f.name) === norm(r.target.name) && (!f.version || f.version === r.target.to)) for (const x of f.flags) if (!out.includes(x)) out.push(x);
   }
   return out;
 }

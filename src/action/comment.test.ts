@@ -4,14 +4,6 @@ import type { Report } from '../types.js';
 import { MARKER, MAX_COMMENT, buildComment, buildNoopComment } from './comment.js';
 import { parsePackagesInput, shouldFail } from './main.js';
 
-vi.mock('../resolve/spec.js', async (orig) => ({
-  ...(await orig<typeof import('../resolve/spec.js')>()),
-  // the real parseAddSpec belongs to the core agent; a stand-in keeps these tests independent of it
-  parseAddSpec: (s: string) => {
-    const m = /^(?:(npm|pypi):)?(.*?)(?:@([^@]+))?$/.exec(s)!;
-    return { eco: m[1] ?? 'npm', name: m[2], version: m[3] ?? 'latest' };
-  },
-}));
 const addSample = JSON.parse(fs.readFileSync(new URL('../../examples/sample-add-report.json', import.meta.url), 'utf8')) as Report;
 
 const sample = JSON.parse(fs.readFileSync(new URL('../../examples/sample-report.json', import.meta.url), 'utf8')) as Report;

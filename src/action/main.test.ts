@@ -12,13 +12,6 @@ const scan = vi.fn();
 const scanAdd = vi.fn();
 vi.mock('../scan.js', () => ({ scan: (o: any) => scan(o) }));
 vi.mock('../add.js', () => ({ scanAdd: (o: any) => scanAdd(o) }));
-vi.mock('../resolve/spec.js', async (orig) => ({
-  ...(await orig<typeof import('../resolve/spec.js')>()),
-  parseAddSpec: (s: string) => {
-    const m = /^(?:(npm|pypi):)?(.*?)(?:@([^@]+))?$/.exec(s)!;
-    return { eco: m[1] ?? 'npm', name: m[2], version: m[3] ?? 'latest' };
-  },
-}));
 
 const { main } = await import('./main.js');
 

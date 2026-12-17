@@ -1,3 +1,4 @@
+import { targetFlags } from './flags.js';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
@@ -169,5 +170,22 @@ describe('add mode', () => {
     expect(rs.filter((x: any) => x.ruleId.startsWith('bumpscan/flag/'))).toHaveLength(6);
     expect(rs.some((x: any) => x.ruleId === 'bumpscan/behavior/install-hook')).toBe(true);
     expect((toSarif(sample()) as any).runs[0].results[0].properties.mode).toBeUndefined();
+  });
+
+  it('hides the repo label when the add report has no packed repo', async () => {
+    expect(strip(formatTerminal(addSample()))).toContain('repo: ');
+    const r = addSample();
+    r.repo = { name: '', files: 0 };
+    expect(strip(formatTerminal(r))).not.toContain('repo:');
+    expect((await runTemplate(r)).text).not.toContain('repo:');
+    expect((await runTemplate(addSample())).text).toContain('repo:');
+  });
+
+  it('targetFlags matches PyPI names after normalization', () => {
+    const r = addSample();
+    r.target.eco = 'pypi';
+    r.target.name = 'Foo_Bar';
+    r.deps.flags = [{ name: 'foo-bar', version: r.target.to, flags: ['sdist-only'] }];
+    expect(targetFlags(r)).toEqual(['sdist-only']);
   });
 });

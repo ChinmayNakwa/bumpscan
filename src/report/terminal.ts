@@ -67,7 +67,7 @@ export function formatTerminal(report: Report): string {
   const rule = pc.dim('-'.repeat(W));
   const add = isAdd(report);
   out.push(
-    `${pc.bold('bumpscan')} ${pc.bold(reportTitle(report))} ${pc.dim(`(${t.eco})`)}  ${pc.dim(`repo: ${report.repo.name}`)}${report.sample ? '  ' + pc.inverse(' SAMPLE DATA ') : ''}`,
+    `${pc.bold('bumpscan')} ${pc.bold(reportTitle(report))} ${pc.dim(`(${t.eco})`)}  ${report.repo.name ? pc.dim(`repo: ${report.repo.name}`) : ''}${report.sample ? '  ' + pc.inverse(' SAMPLE DATA ') : ''}`,
   );
   if (add) out.push(pc.dim(addSubtitle(report)));
 

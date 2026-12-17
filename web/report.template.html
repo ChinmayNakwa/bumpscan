@@ -286,7 +286,7 @@ const REPORT = /*__BUMPSCAN_DATA__*/null;
           : h('div', { class: 'target' }, [t.name + ' ' + t.from, h('span', { class: 'arrow' }, '→'), t.to]),
         h('span', { class: 'badge' }, t.eco),
         h('div', { class: 'meta' }, [
-          h('span', null, 'repo: ' + R.repo.name),
+          R.repo.name ? h('span', null, 'repo: ' + R.repo.name) : null,
           h('span', null, new Date(R.createdAt).toISOString().slice(0, 10)),
           h('span', null, R.tool.name + ' ' + R.tool.version)
         ])

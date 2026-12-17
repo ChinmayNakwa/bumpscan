@@ -32,7 +32,7 @@ export async function scanAdd(opts: AddScanOptions): Promise<ScanResult> {
   log(prev ? `previous release: ${prev}` : `no previous release of ${spec.name}: comparing against an empty baseline`);
   const tmpRepo = opts.repoDir ? undefined : await fs.mkdtemp(path.join(os.tmpdir(), 'bumpscan-norepo-'));
   try {
-    return await scan({
+    const res = await scan({
       spec: { eco: spec.eco, name: spec.name, from: prev ?? '', to },
       mode: 'add',
       repoDir: opts.repoDir ?? tmpRepo!,
@@ -43,6 +43,8 @@ export async function scanAdd(opts: AddScanOptions): Promise<ScanResult> {
       companionTypes: false,
       log,
     });
+    if (!opts.repoDir) res.report.repo = { name: '', files: 0 };
+    return res;
   } finally {
     if (tmpRepo) await fs.rm(tmpRepo, { recursive: true, force: true });
   }
