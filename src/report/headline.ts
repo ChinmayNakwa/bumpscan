@@ -23,3 +23,17 @@ export function breaksHeadline(r: Pick<Report, 'breaks'>): string | null {
   const files = new Set(live.flatMap((b) => allSites(b.finding).map((s) => s.path)));
   return `${live.length} break${live.length === 1 ? '' : 's'} across ${files.size} file${files.size === 1 ? '' : 's'}`;
 }
+
+export const isAdd = (r: Pick<Report, 'mode'>) => r.mode === 'add';
+
+/** "Install review: left-pad@1.3.0" in add mode, "express 4.21.2 -> 5.1.0" for upgrades. */
+export function reportTitle(r: Pick<Report, 'mode' | 'target'>): string {
+  const t = r.target;
+  return isAdd(r) ? `Install review: ${t.name}@${t.to}` : `${t.name} ${t.from} -> ${t.to}`;
+}
+
+/** What an add-mode review was compared against. Empty for upgrades. */
+export function addSubtitle(r: Pick<Report, 'mode' | 'target'>): string {
+  if (!isAdd(r)) return '';
+  return r.target.from ? `compared with previous release ${r.target.from}` : 'first release: no previous version to compare';
+}

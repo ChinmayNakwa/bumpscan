@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectFromFiles, parseRequirements, parseTomlPackages, rankAndCap } from './detect.js';
+import { detectChangesFromFiles, detectFromFiles, parseRequirements, parseTomlPackages, rankAndCap } from './detect.js';
 
 const lock = (v: Record<string, string>) =>
   JSON.stringify({
@@ -58,5 +58,74 @@ describe('detect', () => {
     const f = { 'package.json': pkg({ a: '1' }), 'package-lock.json': lock({ a: '1.0.0' }) };
     expect(detectFromFiles(f, f)).toEqual([]);
     expect(rankAndCap([])).toEqual([]);
+  });
+});
+
+describe('detectChangesFromFiles', () => {
+  const pk = (o: object) => JSON.stringify({ name: 'app', ...o });
+  it('new npm dep: locked version, else range, else latest; skips non-registry specs', () => {
+    const base = { 'package.json': pk({ dependencies: { a: '1' } }) };
+    const head = {
+      'package.json': pk({
+        dependencies: { a: '1', 'left-pad': '^1.3.0', local: 'file:../x', gitdep: 'github:o/r', star: '*' },
+        devDependencies: { zod: '^3' },
+      }),
+      'package-lock.json': lock({ a: '1.0.0', zod: '3.22.4' }),
+    };
+    const { upgrades, adds } = detectChangesFromFiles(base, head);
+    expect(upgrades).toEqual([]);
+    expect(adds).toEqual([
+      { eco: 'npm', name: 'left-pad', version: '^1.3.0' },
+      { eco: 'npm', name: 'star', version: 'latest' },
+      { eco: 'npm', name: 'zod', version: '3.22.4' },
+    ]);
+  });
+
+  it('dev -> prod move is not an add; add and bump are independent', () => {
+    const base = { 'package.json': pk({ devDependencies: { zod: '^3' }, dependencies: { a: '1' } }), 'package-lock.json': lock({ zod: '3.0.0', a: '1.0.0' }) };
+    const head = {
+      'package.json': pk({ dependencies: { zod: '^3', a: '2', b: '1' } }),
+      'package-lock.json': lock({ zod: '3.0.0', a: '2.0.0', b: '1.0.0' }),
+    };
+    const { upgrades, adds } = detectChangesFromFiles(base, head);
+    expect(adds).toEqual([{ eco: 'npm', name: 'b', version: '1.0.0' }]);
+    expect(upgrades).toEqual([{ eco: 'npm', name: 'a', from: '1.0.0', to: '2.0.0' }]);
+  });
+
+  it('pypi adds from pyproject, requirements and uv.lock; moves between files are not adds', () => {
+    const t = (n: string, v: string) => `[[package]]\nname = "${n}"\nversion = "${v}"\nsource = { registry = "x" }\n\n`;
+    const root = (deps: string[]) =>
+      `[[package]]\nname = "app"\nversion = "0"\nsource = { virtual = "." }\ndependencies = [${deps.map((d) => `{ name = "${d}" }`).join(', ')}]\n\n`;
+    const base = { 'requirements.txt': 'requests==2.0.0\n', 'pyproject.toml': '[project]\ndependencies = ["httpx"]\n' };
+    const head = {
+      'requirements.txt': 'Requests==2.0.0\nrich==13.0.0\n',
+      'pyproject.toml': '[project]\ndependencies = ["httpx>=0.26", "Pydantic>=2", "requests"]\n',
+      'uv.lock': root(['httpx', 'pydantic', 'tqdm']) + t('pydantic', '2.9.0') + t('tqdm', '4.66.0'),
+    };
+    const { adds } = detectChangesFromFiles(base, head);
+    expect(adds).toEqual([
+      { eco: 'pypi', name: 'pydantic', version: '2.9.0' },
+      { eco: 'pypi', name: 'rich', version: '13.0.0' },
+      { eco: 'pypi', name: 'tqdm', version: '4.66.0' },
+    ]);
+  });
+
+  it('cap spans both lists, adds first', () => {
+    const bd = { a: '1', b: '1', c: '1' };
+    const base = { 'package.json': pk({ dependencies: bd }), 'package-lock.json': lock({ a: '1.0.0', b: '1.0.0', c: '1.0.0' }) };
+    const head = {
+      'package.json': pk({ dependencies: { ...bd, x: '1', y: '1' } }),
+      'package-lock.json': lock({ a: '2.0.0', b: '2.0.0', c: '2.0.0', x: '1.0.0', y: '1.0.0' }),
+    };
+    const r = detectChangesFromFiles(base, head, 3);
+    expect(r.adds.map((a) => a.name)).toEqual(['x', 'y']);
+    expect(r.upgrades).toHaveLength(1);
+    expect(detectChangesFromFiles(base, head, 1)).toMatchObject({ adds: [{ name: 'x' }], upgrades: [] });
+    expect(detectFromFiles(base, head)).toHaveLength(3);
+  });
+
+  it('nothing new', () => {
+    const f = { 'package.json': pk({ dependencies: { a: '1' } }) };
+    expect(detectChangesFromFiles(f, f)).toEqual({ upgrades: [], adds: [] });
   });
 });

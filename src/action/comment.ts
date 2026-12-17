@@ -1,4 +1,5 @@
-import { contextHeadline } from '../report/headline.js';
+import { addSubtitle, contextHeadline, isAdd } from '../report/headline.js';
+import { explainFlag, targetFlags } from '../report/flags.js';
 import type { Report, Citation, VerdictLevel } from '../types.js';
 
 export const MARKER = '<!-- bumpscan -->';
@@ -41,38 +42,61 @@ function statsLine(r: Report): string {
   return `Verifier: ${count('verified')} verified, ${count('weak')} weak, ${count('dropped')} dropped`;
 }
 
-export function renderPackage(r: Report, o: CommentOptions, withDropped = true): string {
+/** "Upgrade: express 4.21.2 -> 5.1.0" or "New dependency: left-pad@1.3.0". */
+export function heading(r: Report): string {
   const t = r.target;
+  return isAdd(r) ? `New dependency: ${t.name}@${t.to}` : `Upgrade: ${t.name} ${t.from} -> ${t.to}`;
+}
+
+export function renderPackage(r: Report, o: CommentOptions, withDropped = true): string {
   const out: string[] = [];
-  out.push(`### ${t.name} ${t.from} -> ${t.to} : **${r.verdict.level}**`, '');
+  const add = isAdd(r);
+  out.push(`### ${heading(r)} : **${r.verdict.level}**`, '');
+  if (add) out.push(`_${addSubtitle(r)}_`, '');
   out.push(
     `${contextHeadline(r)} · ${r.context.files} files read`,
     '',
   );
-  const sum = [r.summary.breakage, r.summary.behavior].filter(Boolean).join(' ');
+  const sum = [add ? '' : r.summary.breakage, r.summary.behavior].filter(Boolean).join(' ');
   if (sum) out.push(sum, '');
 
-  const breaks = r.breaks.filter((b) => b.status !== 'dropped');
-  out.push(`**Breaks in your code (${breaks.length})**`, '');
-  if (breaks.length) {
-    out.push('| Location | Severity | Issue | Fix |', '| --- | --- | --- | --- |');
-    for (const b of breaks) {
-      const f = b.finding;
-      out.push(`| ${cite(f.user_site, o)}${f.more_sites?.length ? ` (+${f.more_sites.length} more sites)` : ''} | ${f.severity}${b.status === 'weak' ? ' (weak)' : ''} | ${cell(f.title)} | ${cell(f.fix)} |`);
+  if (add) {
+    const flags = targetFlags(r);
+    if (flags.length) {
+      out.push(`**Flags (${flags.length})**`, '');
+      for (const f of flags) out.push(`- ${code(f)}${explainFlag(f) ? `: ${explainFlag(f)}` : ''}`);
+      out.push('');
     }
-  } else out.push('None found.');
-  out.push('');
+  } else {
+    const breaks = r.breaks.filter((b) => b.status !== 'dropped');
+    out.push(`**Breaks in your code (${breaks.length})**`, '');
+    if (breaks.length) {
+      out.push('| Location | Severity | Issue | Fix |', '| --- | --- | --- | --- |');
+      for (const b of breaks) {
+        const f = b.finding;
+        out.push(`| ${cite(f.user_site, o)}${f.more_sites?.length ? ` (+${f.more_sites.length} more sites)` : ''} | ${f.severity}${b.status === 'weak' ? ' (weak)' : ''} | ${cell(f.title)} | ${cell(f.fix)} |`);
+      }
+    } else out.push('None found.');
+    out.push('');
+  }
 
   const behaviors = r.behaviors.filter((b) => b.status !== 'dropped');
-  out.push(`**New hidden behavior (${behaviors.length})**`, '');
+  out.push(`**${add ? 'Hidden behavior' : 'New hidden behavior'} (${behaviors.length})**`, '');
   if (behaviors.length) {
-    out.push('| Capability | Package | Flow | Reachable from | Changelog |', '| --- | --- | --- | --- | --- |');
+    out.push(
+      add ? '| Capability | Package | Flow | Changelog |' : '| Capability | Package | Flow | Reachable from | Changelog |',
+      add ? '| --- | --- | --- | --- |' : '| --- | --- | --- | --- | --- |',
+    );
     for (const b of behaviors) {
       const f = b.finding;
       const flow = f.flow.length ? [...f.flow.map(short), f.capability].join(' → ') : f.capability;
       const reach = f.reachable_from.length ? f.reachable_from.map((c) => cite(c, o)).join(', ') : 'unknown';
       const cl = f.in_changelog ? 'disclosed' : 'not mentioned';
-      out.push(`| ${f.capability} (${f.severity}) | ${cell(f.package)} | ${cell(flow)} | ${reach} | ${cl} |`);
+      out.push(
+        add
+          ? `| ${f.capability} (${f.severity}) | ${cell(f.package)} | ${cell(flow)} | ${cl} |`
+          : `| ${f.capability} (${f.severity}) | ${cell(f.package)} | ${cell(flow)} | ${reach} | ${cl} |`,
+      );
     }
   } else out.push('None found.');
   out.push('');
@@ -99,7 +123,7 @@ export function worstVerdict(rs: Report[]): VerdictLevel {
 }
 
 export function buildNoopComment(): string {
-  return `${MARKER}\n## bumpscan\n\nThis pull request does not bump any dependency that bumpscan can review.\n`;
+  return `${MARKER}\n## bumpscan\n\nThis pull request does not add or bump any dependency that bumpscan can review.\n`;
 }
 
 function build(items: PackageOutcome[], o: CommentOptions, withDropped: boolean, compact: boolean): string {
@@ -109,7 +133,9 @@ function build(items: PackageOutcome[], o: CommentOptions, withDropped: boolean,
     if (!i.report) return `### ${i.name}\n\nScan failed: ${cell(i.error ?? 'unknown error')}\n`;
     if (compact) {
       const r = i.report;
-      return `### ${r.target.name} ${r.target.from} -> ${r.target.to} : **${r.verdict.level}**\n\n${r.breaks.filter((b) => b.status !== 'dropped').length} breaks, ${r.behaviors.filter((b) => b.status !== 'dropped').length} behavior findings. ${statsLine(r)}\n`;
+      const beh = r.behaviors.filter((b) => b.status !== 'dropped').length;
+      const counts = isAdd(r) ? `${beh} behavior findings` : `${r.breaks.filter((b) => b.status !== 'dropped').length} breaks, ${beh} behavior findings`;
+      return `### ${heading(r)} : **${r.verdict.level}**\n\n${counts}. ${statsLine(r)}\n`;
     }
     return renderPackage(i.report, o, withDropped);
   });

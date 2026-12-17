@@ -1,12 +1,13 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { scan } from '../scan.js';
-import { parseSpec, type UpgradeSpec } from '../resolve/spec.js';
+import { scanAdd } from '../add.js';
+import { parseAddSpec, parseSpec, type AddSpec, type UpgradeSpec } from '../resolve/spec.js';
 import { renderHtml } from '../report/html.js';
 import { toSarif } from '../report/sarif.js';
 import { formatTerminal } from '../report/terminal.js';
 import type { Report, VerdictLevel } from '../types.js';
-import { detectBumps } from './detect.js';
+import { detectChanges } from './detect.js';
 import { MARKER, buildComment, buildNoopComment, worstVerdict, WORST, type PackageOutcome } from './comment.js';
 
 type FailOn = 'none' | 'review' | 'block';
@@ -18,13 +19,19 @@ const flag = (k: string, d: boolean) => {
 };
 const safeName = (s: string) => s.replace(/^@/, '').replace(/[^A-Za-z0-9._-]+/g, '_');
 
-export function parsePackagesInput(input: string | undefined): UpgradeSpec[] {
-  return (input ?? '')
-    .split(/[\s,]+/)
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .map((s) => parseSpec(s));
+/** `name@a..b` is an upgrade; `name`, `name@ver` and `pypi:name@ver` (no "..") are new dependencies. */
+export function parsePackagesInput(input: string | undefined): { upgrades: UpgradeSpec[]; adds: AddSpec[] } {
+  const upgrades: UpgradeSpec[] = [];
+  const adds: AddSpec[] = [];
+  for (const s of (input ?? '').split(/[\s,]+/).map((x) => x.trim()).filter(Boolean)) {
+    if (s.includes('..')) upgrades.push(parseSpec(s));
+    else adds.push(parseAddSpec(s));
+  }
+  return { upgrades, adds };
 }
+
+const upgradeLabel = (s: UpgradeSpec) => `${s.name} ${s.from} -> ${s.to}`;
+const addLabel = (s: AddSpec) => `new: ${s.name} ${s.version}`;
 
 export function shouldFail(failOn: FailOn, worst: VerdictLevel): boolean {
   if (failOn === 'none') return false;
@@ -87,14 +94,12 @@ export async function main(): Promise<number> {
   const pr = event.pull_request;
   const headSha: string | undefined = pr?.head?.sha ?? env('GITHUB_SHA');
 
-  let specs: UpgradeSpec[];
+  let upgrades: UpgradeSpec[] = [];
+  let adds: AddSpec[] = [];
   const explicit = parsePackagesInput(env('INPUT_PACKAGES'));
-  if (explicit.length) specs = explicit;
-  else if (pr?.base?.sha && pr?.head?.sha) specs = await detectBumps(workspace, pr.base.sha, pr.head.sha);
-  else {
-    log('no pull_request event and no `packages` input; nothing to scan');
-    specs = [];
-  }
+  if (explicit.upgrades.length || explicit.adds.length) ({ upgrades, adds } = explicit);
+  else if (pr?.base?.sha && pr?.head?.sha) ({ upgrades, adds } = await detectChanges(workspace, pr.base.sha, pr.head.sha));
+  else log('no pull_request event and no `packages` input; nothing to scan');
 
   const outRoot = path.resolve(workspace, 'bumpscan-out');
   const post = async (body: string) => {
@@ -108,23 +113,35 @@ export async function main(): Promise<number> {
     }
   };
 
-  if (!specs.length) {
-    log('this PR bumps no dependency bumpscan can review');
+  if (!upgrades.length && !adds.length) {
+    log('this PR adds or bumps no dependency bumpscan can review');
     await post(buildNoopComment());
     await setOutputs({ verdict: 'GO', 'report-path': '' });
     return 0;
   }
-  log(`scanning ${specs.length} upgrade(s): ${specs.map((s) => `${s.name} ${s.from}..${s.to}`).join(', ')}`);
+  log(`scanning ${adds.length} new dependenc${adds.length === 1 ? 'y' : 'ies'}: ${adds.map(addLabel).join(', ') || 'none'}`);
+  log(`scanning ${upgrades.length} upgrade(s): ${upgrades.map((s) => `${s.name} ${s.from}..${s.to}`).join(', ') || 'none'}`);
 
   const outcomes: PackageOutcome[] = [];
   const reports: Report[] = [];
   const sarifRuns: unknown[] = [];
   let errors = 0;
-  for (const spec of specs) {
-    const label = `${spec.name} ${spec.from} -> ${spec.to}`;
+  const jobs: { label: string; name: string; run: (l: (m: string) => void) => Promise<{ report: Report }> }[] = [
+    ...adds.map((spec) => ({
+      label: addLabel(spec),
+      name: spec.name,
+      run: (l: (m: string) => void) => scanAdd({ spec, maxTokens, effort, log: l }), // no repoDir: add mode does not pack the repo
+    })),
+    ...upgrades.map((spec) => ({
+      label: upgradeLabel(spec),
+      name: spec.name,
+      run: (l: (m: string) => void) => scan({ spec, repoDir: workspace, maxTokens, effort, log: l }),
+    })),
+  ];
+  for (const { label, name, run } of jobs) {
     try {
-      const { report } = await scan({ spec, repoDir: workspace, maxTokens, effort, log: (m) => log(`${spec.name}: ${m}`) });
-      const dir = path.join(outRoot, safeName(spec.name));
+      const { report } = await run((m) => log(`${name}: ${m}`));
+      const dir = path.join(outRoot, safeName(report.mode === 'add' ? `new-${name}` : name));
       await fs.mkdir(dir, { recursive: true });
       const sarif: any = toSarif(report);
       await fs.writeFile(path.join(dir, 'report.json'), JSON.stringify(report, null, 2));

@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import type { Report } from '../types.js';
 import { renderHtml } from './html.js';
+import { addSubtitle, reportTitle } from './headline.js';
 import { toSarif } from './sarif.js';
 import { formatTerminal } from './terminal.js';
 
@@ -84,5 +86,88 @@ describe('more_sites reporting', () => {
   });
   it('html embeds the sites', async () => {
     expect(await renderHtml(withSites())).toContain('src/m6.js');
+  });
+});
+
+const addSample = (): Report => JSON.parse(readFileSync('examples/sample-add-report.json', 'utf8'));
+
+/** Runs the report template against a tiny fake DOM and returns the rendered text and document title. */
+async function runTemplate(r: Report): Promise<{ text: string; title: string }> {
+  class El {
+    children: any[] = [];
+    nodeType = 1;
+    attrs: Record<string, string> = {};
+    constructor(public tag: string, public data = '') {}
+    setAttribute(k: string, v: string) { this.attrs[k] = v; }
+    appendChild(c: any) { this.children.push(c); return c; }
+    addEventListener() {}
+    focus() {}
+    set textContent(v: string) { this.children = [new El('#text', v)]; }
+    get text(): string { return this.tag === '#text' ? this.data : this.children.map((c) => c.text).join(' '); }
+  }
+  const root = new El('div');
+  const doc: any = {
+    title: '',
+    getElementById: () => root,
+    createElement: (t: string) => new El(t),
+    createElementNS: (_: string, t: string) => new El(t),
+    createTextNode: (d: string) => Object.assign(new El('#text', d), { nodeType: 3 }),
+  };
+  const html = await renderHtml(r);
+  const src = html.match(/<script>([\s\S]*)<\/script>/)![1];
+  vm.runInNewContext(src, { document: doc, location: { hash: '' }, history: { replaceState() {} }, Date, Math, JSON });
+  return { text: root.text.replace(/\s+/g, ' '), title: doc.title };
+}
+
+describe('add mode', () => {
+  it('upgrade report is unaffected by the add-mode code paths', async () => {
+    const { text, title } = await runTemplate(sample());
+    expect(title).toContain('fast-parse 1.4.2 → 2.0.0');
+    expect(text).toContain('Breaks in your code');
+    expect(text).not.toContain('Install review');
+  });
+
+  it('headline helpers', () => {
+    const r = addSample();
+    expect(reportTitle(r)).toBe('Install review: chalkk@5.3.1');
+    expect(addSubtitle(r)).toBe('compared with previous release 5.3.0');
+    r.target.from = '';
+    expect(addSubtitle(r)).toBe('first release: no previous version to compare');
+    expect(addSubtitle(sample())).toBe('');
+  });
+
+  it('html: install-review title, flags with explanations, no breakage section', async () => {
+    const { text, title } = await runTemplate(addSample());
+    expect(title).toBe('bumpscan: Install review: chalkk@5.3.1 (BLOCK)');
+    expect(text).toContain('compared with previous release 5.3.0');
+    expect(text).toContain('Flags (6)');
+    expect(text).toContain('typosquat-of:chalk');
+    expect(text).toContain('one character away from the popular package "chalk"');
+    expect(text).toContain('Behavior to review');
+    expect(text).not.toContain('Breaks in your code');
+    expect(text).not.toContain('breaks verified');
+    expect(text).not.toContain('No breaking changes');
+  });
+
+  it('terminal: add-mode layout', () => {
+    const out = strip(formatTerminal(addSample()));
+    expect(out).toContain('Install review: chalkk@5.3.1');
+    expect(out).toContain('compared with previous release 5.3.0');
+    expect(out).toContain('Flags (6)');
+    expect(out).toContain('typosquat-of:chalk');
+    expect(out).not.toContain('Breaks in your code');
+    expect(out).not.toContain('no call path from your code');
+    for (const l of out.split('\n')) expect(l.length).toBeLessThanOrEqual(104);
+    const first = addSample();
+    first.target.from = '';
+    expect(strip(formatTerminal(first))).toContain('first release: no previous version to compare');
+  });
+
+  it('sarif: flags become results, upgrade results carry no mode', () => {
+    const log = toSarif(addSample()) as any;
+    const rs = log.runs[0].results;
+    expect(rs.filter((x: any) => x.ruleId.startsWith('bumpscan/flag/'))).toHaveLength(6);
+    expect(rs.some((x: any) => x.ruleId === 'bumpscan/behavior/install-hook')).toBe(true);
+    expect((toSarif(sample()) as any).runs[0].results[0].properties.mode).toBeUndefined();
   });
 });

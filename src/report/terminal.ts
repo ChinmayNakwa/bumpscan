@@ -1,4 +1,5 @@
-import { breaksHeadline, contextHeadline } from './headline.js';
+import { addSubtitle, breaksHeadline, contextHeadline, isAdd, reportTitle } from './headline.js';
+import { explainFlag, targetFlags } from './flags.js';
 import pc from 'picocolors';
 import type { BehaviorFinding, BreakFinding, Checked, Citation, Report, SectionKind, Severity } from '../types.js';
 import { SECTION_ORDER } from '../types.js';
@@ -64,15 +65,28 @@ export function formatTerminal(report: Report): string {
   const out: string[] = [];
   const t = report.target;
   const rule = pc.dim('-'.repeat(W));
+  const add = isAdd(report);
   out.push(
-    `${pc.bold('bumpscan')} ${pc.bold(`${t.name} ${t.from} -> ${t.to}`)} ${pc.dim(`(${t.eco})`)}  ${pc.dim(`repo: ${report.repo.name}`)}${report.sample ? '  ' + pc.inverse(' SAMPLE DATA ') : ''}`,
+    `${pc.bold('bumpscan')} ${pc.bold(reportTitle(report))} ${pc.dim(`(${t.eco})`)}  ${pc.dim(`repo: ${report.repo.name}`)}${report.sample ? '  ' + pc.inverse(' SAMPLE DATA ') : ''}`,
   );
+  if (add) out.push(pc.dim(addSubtitle(report)));
 
   // verdict banner
   const lvl = report.verdict.level;
   const color = lvl === 'BLOCK' ? pc.red : lvl === 'REVIEW' ? pc.yellow : lvl === 'DRY RUN' ? pc.cyan : pc.green;
   out.push('', color(pc.bold(pc.inverse(` ${lvl} `.padEnd(9)))) + '  ' + wrap(report.verdict.reasons[0] ?? '', 11).trimStart());
   for (const r of report.verdict.reasons.slice(1)) out.push(wrap(r, 11));
+
+  // deterministic flags (add mode: the headline signal for a package nobody has vetted yet)
+  const tflags = add ? targetFlags(report) : [];
+  if (tflags.length) {
+    out.push('', rule, pc.bold(`Flags (${tflags.length})`));
+    for (const f of tflags) {
+      out.push(`  ${pc.red(pc.bold(f))}`);
+      const why = explainFlag(f);
+      if (why) out.push(pc.dim(wrap(why, 4)));
+    }
+  }
 
   // context bar
   const ctx = report.context;
@@ -98,7 +112,7 @@ export function formatTerminal(report: Report): string {
   const flags = (n: string) => report.deps.flags.filter((f) => f.name === n).flatMap((f) => f.flags).map((f) => pc.red(`(${f})`));
   const rootFlags = flags(report.target.name);
   const chips = [
-    ...(rootFlags.length && !d.changed.some((c) => c.name === report.target.name)
+    ...(!add && rootFlags.length && !d.changed.some((c) => c.name === report.target.name)
       ? [[pc.bold(`${report.target.name} ${report.target.to}`), ...rootFlags].join(' ')]
       : []),
     ...d.added.map((p) => [pc.green(`+ ${p.name}@${p.version}`), ...flags(p.name)].join(' ')),
@@ -108,7 +122,8 @@ export function formatTerminal(report: Report): string {
   ];
   out.push('', rule, pc.bold('Dependency changes'), chips.length ? '  ' + chips.join('   ') : pc.dim('  none'));
 
-  // breaks
+  // breaks (not part of an install review: there is no code of yours using the package yet)
+  if (!add) {
   const breaks = report.breaks.filter((b) => b.status !== 'dropped');
   out.push('', rule, pc.bold(`Breaks in your code (${breaksHeadline(report) ?? '0'})`));
   if (!breaks.length) out.push(pc.dim('  none'));
@@ -131,19 +146,22 @@ export function formatTerminal(report: Report): string {
       if (b.problems.length) out.push(pc.yellow(`      verifier: ${b.problems.join('; ')}`));
     }
   }
+  }
 
   // behaviors
   const beh = report.behaviors.filter((b) => b.status !== 'dropped');
-  out.push('', rule, pc.bold(`Hidden behavior (${beh.length})`));
+  out.push('', rule, pc.bold(`${add ? 'Behavior to review' : 'Hidden behavior'} (${beh.length})`));
   if (!beh.length) out.push(pc.dim('  none'));
   for (const b of beh) {
     const f = b.finding;
     out.push(`  ${sev(f.severity)} ${pc.bold(f.capability)} ${pc.dim(`[${f.package}]`)}${b.status === 'weak' ? pc.yellow(' (weak)') : ''}`);
     out.push(wrap(f.title, 4).replace(/^ {4}/, '    ' ));
     if (f.flow.length) out.push(wrap('flow: ' + [...f.flow.map(at), sink(f)].join(' -> '), 4).replace(/-> /g, pc.dim('-> ')));
-    out.push(
-      `    ${f.reachable_from.length ? 'reachable from: ' + f.reachable_from.map(at).join(', ') : pc.dim('no call path from your code found')}`,
-    );
+    if (!add) {
+      out.push(
+        `    ${f.reachable_from.length ? 'reachable from: ' + f.reachable_from.map(at).join(', ') : pc.dim('no call path from your code found')}`,
+      );
+    }
     out.push(
       '    changelog: ' + (f.in_changelog ? pc.green(`mentioned ("${f.changelog_quote ?? ''}")`) : pc.red(pc.bold('NOT mentioned'))),
     );

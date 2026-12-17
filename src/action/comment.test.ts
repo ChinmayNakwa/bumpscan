@@ -1,8 +1,18 @@
 import fs from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Report } from '../types.js';
 import { MARKER, MAX_COMMENT, buildComment, buildNoopComment } from './comment.js';
 import { parsePackagesInput, shouldFail } from './main.js';
+
+vi.mock('../resolve/spec.js', async (orig) => ({
+  ...(await orig<typeof import('../resolve/spec.js')>()),
+  // the real parseAddSpec belongs to the core agent; a stand-in keeps these tests independent of it
+  parseAddSpec: (s: string) => {
+    const m = /^(?:(npm|pypi):)?(.*?)(?:@([^@]+))?$/.exec(s)!;
+    return { eco: m[1] ?? 'npm', name: m[2], version: m[3] ?? 'latest' };
+  },
+}));
+const addSample = JSON.parse(fs.readFileSync(new URL('../../examples/sample-add-report.json', import.meta.url), 'utf8')) as Report;
 
 const sample = JSON.parse(fs.readFileSync(new URL('../../examples/sample-report.json', import.meta.url), 'utf8')) as Report;
 const opts = { repository: 'acme/app', headSha: 'abc123', serverUrl: 'https://github.com' };
@@ -32,8 +42,29 @@ describe('comment', () => {
     expect(md.startsWith(MARKER)).toBe(true);
   });
 
+  it('labels upgrades and new dependencies differently', () => {
+    expect(buildComment([{ name: 'x', report: sample }], opts)).toContain('### Upgrade: fast-parse 1.4.2 -> 2.0.0 : **BLOCK**');
+    const md = buildComment([{ name: 'x', report: addSample }, { name: 'y', report: sample }], opts);
+    expect(md).toContain('### New dependency: chalkk@5.3.1 : **BLOCK**');
+    expect(md).toContain('compared with previous release 5.3.0');
+    expect(md).toContain('`typosquat-of:chalk`: Name is one character away');
+    expect(md).toContain('### Upgrade: fast-parse');
+  });
+
+  it('add mode: no breaks section, first release wording', () => {
+    const first: Report = structuredClone(addSample);
+    first.target.from = '';
+    const md = buildComment([{ name: 'x', report: first }], opts);
+    expect(md).toContain('first release: no previous version to compare');
+    expect(md).not.toContain('Breaks in your code');
+    expect(md).not.toContain('Reachable from');
+    const compact = buildComment([{ name: 'x', report: first }], opts, 10);
+    expect(compact).toContain('New dependency: chalkk@5.3.1');
+  });
+
   it('noop and errors', () => {
     expect(buildNoopComment()).toContain(MARKER);
+    expect(buildNoopComment()).toContain('add or bump');
     expect(buildComment([{ name: 'p', error: 'boom' }], opts)).toContain('Scan failed: boom');
   });
 });
@@ -45,7 +76,13 @@ describe('main helpers', () => {
     expect(shouldFail('review', 'REVIEW')).toBe(true);
     expect(shouldFail('none', 'BLOCK')).toBe(false);
   });
-  it('packages input', () => {
-    expect(parsePackagesInput('express@4..5, pypi:openai@0.28.1..1.3.0')).toHaveLength(2);
+  it('packages input: upgrades and adds', () => {
+    const r = parsePackagesInput('express@4..5, pypi:openai@0.28.1..1.3.0 left-pad@1.3.0 pypi:requests');
+    expect(r.upgrades).toHaveLength(2);
+    expect(r.adds).toEqual([
+      { eco: 'npm', name: 'left-pad', version: '1.3.0' },
+      { eco: 'pypi', name: 'requests', version: 'latest' },
+    ]);
+    expect(parsePackagesInput(undefined)).toEqual({ upgrades: [], adds: [] });
   });
 });

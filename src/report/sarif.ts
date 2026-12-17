@@ -1,3 +1,5 @@
+import { explainFlag, targetFlags } from './flags.js';
+import { reportTitle } from './headline.js';
 import { allSites, type Citation, type Report, type Severity } from '../types.js';
 
 const LEVEL: Record<Severity, 'error' | 'warning' | 'note'> = { high: 'error', medium: 'warning', low: 'note' };
@@ -20,8 +22,22 @@ export function toSarif(report: Report): object {
   };
   const results: object[] = [];
   const t = report.target;
-  const label = `${t.name} ${t.from} -> ${t.to}`;
+  const label = reportTitle(report);
+  const add = report.mode === 'add';
 
+  if (add) {
+    for (const flag of targetFlags(report)) {
+      const id = `bumpscan/flag/${flag.replace(/:.*$/, '')}`;
+      rule(id, 'Deterministic registry signal on a package under install review');
+      results.push({
+        ruleId: id,
+        level: 'warning',
+        message: { text: `${t.name}@${t.to}: ${flag}${explainFlag(flag) ? `. ${explainFlag(flag)}` : ''}` },
+        locations: [{ logicalLocations: [{ name: t.name, fullyQualifiedName: `${t.name}@${t.to}`, kind: 'module' }] }],
+        properties: { upgrade: label, mode: 'add', flag },
+      });
+    }
+  }
   for (const c of report.breaks) {
     if (c.status === 'dropped') continue;
     const f = c.finding;
@@ -38,7 +54,7 @@ export function toSarif(report: Report): object {
   for (const c of report.behaviors) {
     if (c.status === 'dropped') continue;
     const f = c.finding;
-    const ruleId = rule(`bumpscan/behavior/${f.capability}`, `New ${f.capability} behavior introduced by the upgrade`);
+    const ruleId = rule(`bumpscan/behavior/${f.capability}`, add ? `${f.capability} behavior in a package under install review` : `New ${f.capability} behavior introduced by the upgrade`);
     const sites = f.reachable_from.filter((x) => x.path.startsWith('repo/'));
     const text = `${f.title} [${f.package}]. ${f.summary}${f.in_changelog ? '' : ' Not mentioned in the changelog.'}`;
     results.push({
@@ -55,7 +71,7 @@ export function toSarif(report: Report): object {
             },
           ],
       relatedLocations: f.evidence.map((x, i) => ({ id: i, ...location(x), message: { text: 'evidence' } })),
-      properties: { status: c.status, confidence: f.confidence, upgrade: label, id: c.id, inChangelog: f.in_changelog },
+      properties: { status: c.status, confidence: f.confidence, upgrade: label, ...(add ? { mode: 'add' } : {}), id: c.id, inChangelog: f.in_changelog },
     });
   }
 
