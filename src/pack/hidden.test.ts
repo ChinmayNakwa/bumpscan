@@ -289,8 +289,8 @@ describe('verdict: unreviewed-code', () => {
   it('add mode: at least REVIEW', () => {
     const v = computeVerdict([], [], { flags, mode: 'add' });
     expect(v.level).toBe('REVIEW');
-    expect(v.reasons[0]).toBe('3 files of pkg@1.0.0 that can run were too large to review fully');
-    expect(computeVerdict([], [], { flags: [{ name: 'pkg', version: '1.0.0', flags: ['unreviewed-code:1'] }], mode: 'add' }).reasons[0]).toBe('1 file of pkg@1.0.0 that can run was too large to review fully');
+    expect(v.reasons[0]).toBe('3 files of pkg@1.0.0 that can run could not be fully reviewed (too large, binary, or bundled dependencies)');
+    expect(computeVerdict([], [], { flags: [{ name: 'pkg', version: '1.0.0', flags: ['unreviewed-code:1'] }], mode: 'add' }).reasons[0]).toBe('1 file of pkg@1.0.0 that can run could not be fully reviewed (too large, binary, or bundled dependencies)');
   });
   it('upgrade mode is unchanged', () => {
     expect(computeVerdict([], [], { flags }).level).toBe('GO');

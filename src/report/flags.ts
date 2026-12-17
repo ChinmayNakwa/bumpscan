@@ -23,7 +23,7 @@ export function explainFlag(flag: string): string | undefined {
   const t = /^typosquat-of:(.+)$/.exec(flag);
   if (t) return `Name is one character away from the popular package "${t[1]}". Check that this is the one you meant.`;
   const u = /^unreviewed-code:(\d+)$/.exec(flag);
-  if (u) return `${u[1]} file(s) that can run were too large or over budget to show the model in full, so they were only partly reviewed.`;
+  if (u) return `${u[1]} file(s) of this package that can run could not be fully reviewed (too large, binary, or bundled dependencies).`;
   return EXPLAIN[flag];
 }
 

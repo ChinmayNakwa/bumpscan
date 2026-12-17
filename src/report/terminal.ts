@@ -1,6 +1,7 @@
 import { sortSignals } from '../signals/index.js';
 import { addSubtitle, breaksHeadline, contextHeadline, isAdd, reportTitle } from './headline.js';
 import { explainFlag, targetFlags } from './flags.js';
+import { effectiveLevel } from './verdict.js';
 import pc from 'picocolors';
 import type { BehaviorFinding, BreakFinding, Checked, Citation, Report, SectionKind, Severity } from '../types.js';
 import { SECTION_ORDER } from '../types.js';
@@ -77,6 +78,10 @@ export function formatTerminal(report: Report): string {
   const color = lvl === 'BLOCK' ? pc.red : lvl === 'REVIEW' ? pc.yellow : lvl === 'DRY RUN' ? pc.cyan : pc.green;
   out.push('', color(pc.bold(pc.inverse(` ${lvl} `.padEnd(9)))) + '  ' + wrap(report.verdict.reasons[0] ?? '', 11).trimStart());
   for (const r of report.verdict.reasons.slice(1)) out.push(wrap(r, 11));
+  if (lvl === 'DRY RUN') {
+    const eff = effectiveLevel(report);
+    if (eff === 'BLOCK' || eff === 'REVIEW') out.push(wrap(`Signal-based level: ${eff} (from deterministic checks; no model verdict).`, 11));
+  }
 
   // deterministic flags (add mode: the headline signal for a package nobody has vetted yet)
   const tflags = add ? targetFlags(report) : [];

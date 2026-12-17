@@ -11,6 +11,7 @@ import { installedVersion } from './resolve/installed.js';
 import { scanAdd } from './add.js';
 import { installCommand, mayInstall } from './install.js';
 import { scan } from './scan.js';
+import { effectiveLevel } from './report/verdict.js';
 import { formatTerminal } from './report/terminal.js';
 import { toSarif } from './report/sarif.js';
 import { renderHtml } from './report/html.js';
@@ -173,7 +174,7 @@ async function writeOutputs(report: Report, o: { out: string; html: boolean; sar
 }
 
 function exitFor(report: Report, failOn?: string): number {
-  const lvl = report.verdict.level;
+  const lvl = effectiveLevel(report);
   if (failOn === 'block' && lvl === 'BLOCK') return 2;
   if (failOn === 'review' && (lvl === 'BLOCK' || lvl === 'REVIEW')) return 2;
   return 0;

@@ -1,5 +1,5 @@
 import type { Signal } from '../signals/types.js';
-import type { BehaviorFinding, BreakFinding, Capability, Checked, PkgFlags, ScanMode, VerdictLevel } from '../types.js';
+import type { BehaviorFinding, BreakFinding, Capability, Checked, PkgFlags, Report, ScanMode, VerdictLevel } from '../types.js';
 
 /**
  * Ignores 'dropped'.
@@ -53,7 +53,7 @@ export function computeVerdict(
       else if (fl.startsWith('new-publisher:')) review.push(`${id} was published by a new maintainer (${fl.slice('new-publisher:'.length)})`);
       else if (fl.startsWith('unreviewed-code:')) {
         const n = Number(fl.slice('unreviewed-code:'.length));
-        review.push(`${n} file${n === 1 ? '' : 's'} of ${id} that can run ${n === 1 ? 'was' : 'were'} too large to review fully`);
+        review.push(`${n} file${n === 1 ? '' : 's'} of ${id} that can run could not be fully reviewed (too large, binary, or bundled dependencies)`);
       } else if (fl === 'provenance-dropped') review.push(`${id} dropped its build provenance attestation`);
     }
   }
@@ -64,4 +64,14 @@ export function computeVerdict(
   if (block.length) return { level: 'BLOCK', reasons: [...block, ...review] };
   if (review.length) return { level: 'REVIEW', reasons: review };
   return { level: 'GO', reasons: ['No verified breaking changes or new risky behavior found.'] };
+}
+
+/** Level used for exit codes: a DRY RUN has no model verdict, but deterministic signals still gate it. */
+export function effectiveLevel(report: Pick<Report, 'verdict' | 'signals'>): VerdictLevel {
+  const lvl = report.verdict.level;
+  if (lvl !== 'DRY RUN') return lvl;
+  const sig = report.signals ?? [];
+  if (sig.some((s) => s.level === 'block')) return 'BLOCK';
+  if (sig.some((s) => s.level === 'review')) return 'REVIEW';
+  return 'GO';
 }

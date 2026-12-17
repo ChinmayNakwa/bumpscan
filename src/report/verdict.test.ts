@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BehaviorFinding, BreakFinding, Checked, VerifyStatus } from '../types.js';
-import { computeVerdict } from './verdict.js';
+import { computeVerdict, effectiveLevel } from './verdict.js';
 
 const cit = { path: 'p', start: 1, end: 1, quote: 'q' };
 const B = (status: VerifyStatus): Checked<BreakFinding> => ({
@@ -75,5 +75,19 @@ describe('computeVerdict with flags/mode', () => {
       expect(computeVerdict([], [], { flags: pf(f), mode: 'add' }).level).toBe('REVIEW');
       expect(computeVerdict([], [], { flags: pf(f), mode: 'upgrade' }).level).toBe('GO');
     }
+  });
+});
+
+describe('effectiveLevel (dry-run exit gating)', () => {
+  const sig = (level: 'block' | 'review' | 'info') => ({ level }) as any;
+  const dry = (signals: any[]) => ({ verdict: { level: 'DRY RUN' as const, reasons: [] }, signals });
+  it('derives BLOCK/REVIEW/GO from signals when the level is DRY RUN', () => {
+    expect(effectiveLevel(dry([sig('info'), sig('block'), sig('review')]))).toBe('BLOCK');
+    expect(effectiveLevel(dry([sig('review')]))).toBe('REVIEW');
+    expect(effectiveLevel(dry([sig('info')]))).toBe('GO');
+    expect(effectiveLevel(dry([]))).toBe('GO');
+  });
+  it('leaves real verdicts alone', () => {
+    expect(effectiveLevel({ verdict: { level: 'GO', reasons: [] }, signals: [sig('block')] })).toBe('GO');
   });
 });
