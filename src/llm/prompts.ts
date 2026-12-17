@@ -1,4 +1,4 @@
-import type { BreakFinding } from '../types.js';
+import { allSites, type BreakFinding } from '../types.js';
 
 /** System prompt shared by every call (kept byte-identical for prompt caching). */
 export const SYSTEM_PROMPT = `You are bumpscan, a meticulous dependency-upgrade reviewer. A developer is about to merge an upgrade of one package. You are given, in one context, everything needed to judge it: the OLD and NEW versions of the package, every transitive package the upgrade adds or changes, the changelog, a manifest diff, and the developer's whole repository. You answer one question at a time as strict JSON matching the supplied schema.
@@ -45,7 +45,8 @@ export function breakageTask(t: TaskTarget): string {
 TASK A - WHAT BREAKS IN THE USER'S CODE.
 Find every place in repo/ whose behavior changes, or that stops working, when going from ${t.from} to ${t.to}. Consider: removed or renamed APIs/exports, changed signatures, changed defaults, type changes, ESM/CJS or module-format changes, config schema changes, new peer or engine requirements, and behavior changes in a transitive dependency (depold/ vs depnew/ vs dep/) that the package now uses on a path the repo exercises.
 Rules:
-- One finding per affected call site (user_site = the repo/ lines that use the affected API, quote verbatim).
+- One finding per distinct break type (for example "useHistory removed"), not one per call site. Do not merge unrelated breaks into one finding.
+- user_site = the primary repo/ location (quote verbatim). more_sites = ALL OTHER affected sites in the repo: every import, call, JSX use, type reference. Scan the whole repo section; do not stop at examples. Group by break type rather than emitting one finding per site. Keep each more_sites entry compact: a narrow line range and a short quote of the single key line. Cap at about 200 sites per finding. Every site must still be verbatim and exact; precision still matters, so list only places that really use the affected API.
 - cause: one or more citations that prove the change, pointing into new/, old/, depold/, depnew/, dep/ or changelog/ (never repo/). Prefer showing both old and new when both exist.
 - old_vs_new: one or two sentences contrasting the old and new behavior.
 - fix: a concrete change to the user's code (show the replacement line), not generic advice.
@@ -76,7 +77,7 @@ summary: two or three sentences on what changed in the trust surface of this upg
 /** Call C -> { diff, notes } */
 export function patchTask(t: TaskTarget, breaks: BreakFinding[], previousErrors?: string): string {
   const list = breaks
-    .map((b, i) => `${i + 1}. ${b.title}\n   site: ${b.user_site.path}:${b.user_site.start}-${b.user_site.end}  ${JSON.stringify(b.user_site.quote)}\n   old_vs_new: ${b.old_vs_new}\n   fix: ${b.fix}`)
+    .map((b, i) => `${i + 1}. ${b.title}\n   sites (${allSites(b).length}):\n${allSites(b).map((s) => `     ${s.path}:${s.start}-${s.end}  ${JSON.stringify(s.quote)}`).join('\n')}\n   old_vs_new: ${b.old_vs_new}\n   fix: ${b.fix}`)
     .join('\n');
   let out = `${head(t)}
 
@@ -87,6 +88,7 @@ ${list || '(none)'}
 Rules:
 - Touch only files under repo/. Paths in the diff are relative to the repo root: drop the "repo/" prefix and use a/<path> and b/<path> headers.
 - Standard unified diff with ---/+++ headers and @@ hunks, accurate line numbers and enough unchanged context lines so it applies with \`git apply\`. Context lines must match the file exactly.
+- Fix every listed site of each break, not just the first.
 - Minimal changes only; also update package.json/config if a finding requires it. Do not reformat unrelated code.
 - notes: one or two sentences on what the diff does and anything it cannot fix.`;
   if (previousErrors) {

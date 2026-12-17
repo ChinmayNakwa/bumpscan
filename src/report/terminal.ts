@@ -1,4 +1,4 @@
-import { contextHeadline } from './headline.js';
+import { breaksHeadline, contextHeadline } from './headline.js';
 import pc from 'picocolors';
 import type { BehaviorFinding, BreakFinding, Checked, Citation, Report, SectionKind, Severity } from '../types.js';
 import { SECTION_ORDER } from '../types.js';
@@ -110,7 +110,7 @@ export function formatTerminal(report: Report): string {
 
   // breaks
   const breaks = report.breaks.filter((b) => b.status !== 'dropped');
-  out.push('', rule, pc.bold(`Breaks in your code (${breaks.length})`));
+  out.push('', rule, pc.bold(`Breaks in your code (${breaksHeadline(report) ?? '0'})`));
   if (!breaks.length) out.push(pc.dim('  none'));
   const groups = new Map<string, Checked<BreakFinding>[]>();
   for (const b of breaks) groups.set(b.finding.user_site.path, [...(groups.get(b.finding.user_site.path) ?? []), b]);
@@ -121,6 +121,11 @@ export function formatTerminal(report: Report): string {
       const weak = b.status === 'weak' ? pc.yellow(' (weak)') : '';
       out.push(`    ${pc.bold(`${strip(f.user_site.path)}:${f.user_site.start}`)}  ${sev(f.severity)}${weak}`);
       out.push(wrap(f.title, 6));
+      const more = f.more_sites ?? [];
+      if (more.length) {
+        const shown = more.slice(0, 5).map((s) => `${strip(s.path)}:${s.start}`).join(', ');
+        out.push(pc.dim(wrap(`+${more.length} more site${more.length === 1 ? '' : 's'}: ${shown}${more.length > 5 ? ', ...' : ''}`, 6)));
+      }
       out.push(pc.dim(wrap(f.old_vs_new, 6, W)));
       out.push(`      ${pc.green('fix:')} ${f.fix.split('\n')[0]}`);
       if (b.problems.length) out.push(pc.yellow(`      verifier: ${b.problems.join('; ')}`));

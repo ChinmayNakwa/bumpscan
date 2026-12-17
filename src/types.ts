@@ -114,6 +114,9 @@ export type ChangeKind =
   | 'peer'
   | 'other';
 
+/** A break finding as returned by the model: user_site and more_sites may be missing. */
+export type RawBreakFinding = Omit<BreakFinding, 'user_site'> & { user_site?: Citation };
+
 export type Severity = 'high' | 'medium' | 'low';
 
 export interface BreakFinding {
@@ -122,10 +125,15 @@ export interface BreakFinding {
   confidence: number;
   change_kind: ChangeKind;
   user_site: Citation;
+  /** every OTHER repo location affected by the same break (verified ones only after verification) */
+  more_sites?: Citation[];
   cause: Citation[];
   old_vs_new: string;
   fix: string;
 }
+
+/** user_site plus more_sites. */
+export const allSites = (f: Pick<BreakFinding, 'user_site' | 'more_sites'>): Citation[] => [f.user_site, ...(f.more_sites ?? [])];
 
 export type Capability =
   | 'network'

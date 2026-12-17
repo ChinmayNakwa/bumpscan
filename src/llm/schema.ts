@@ -32,6 +32,7 @@ const BREAK_FINDING = obj({
   confidence: { type: 'number', minimum: 0, maximum: 1 },
   change_kind: { type: 'string', enum: CHANGE_KINDS },
   user_site: CITATION,
+  more_sites: { type: 'array', items: CITATION, description: 'Every OTHER repo/ location affected by the same break (imports, calls, JSX uses, type refs). Compact: quote is the single key line, short. Max ~200.' },
   cause: citations,
   old_vs_new: { type: 'string', description: 'What the old version did versus what the new one does' },
   fix: { type: 'string', description: 'Concrete fix for the user code' },

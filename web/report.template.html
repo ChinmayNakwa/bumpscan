@@ -121,6 +121,7 @@ main{padding-top:24px}
 .ln.hl .no{color:var(--ink);opacity:1}
 .quote{font:12.5px var(--mono);white-space:pre-wrap;padding:8px 10px;color:var(--muted)}
 .vs{margin:12px 0 0;font-size:14px}
+.sites{margin:12px 0 0;font-size:13px}.sites summary{cursor:pointer;font-weight:650}.sites ul{margin:6px 0 0;padding-left:18px;max-height:260px;overflow:auto}.sites .q{color:#6b7280}
 .vs b{font-weight:650}
 .fix{margin-top:12px}
 .fix pre,.diff pre{margin:0;padding:10px 12px;border-radius:8px;background:var(--code-bg);border:1px solid var(--line);overflow-x:auto;font-size:12.5px;white-space:pre-wrap}
@@ -317,7 +318,7 @@ const REPORT = /*__BUMPSCAN_DATA__*/null;
     return h('section', { class: 'card', 'aria-label': 'Findings' }, [
       h('h2', null, 'Findings'),
       h('div', { class: 'stats' }, [
-        h('div', { class: 'stat' + (vBreaks.length ? ' bad' : '') }, [h('b', null, vBreaks.length), h('span', null, 'breaks verified')]),
+        h('div', { class: 'stat' + (vBreaks.length ? ' bad' : '') }, [h('b', null, vBreaks.length), h('span', null, 'breaks verified' + (function () { var fs = {}; vBreaks.concat(wBreaks).forEach(function (c) { [c.finding.user_site].concat(c.finding.more_sites || []).forEach(function (s) { fs[s.path] = 1; }); }); var n = Object.keys(fs).length; return n ? ' across ' + n + ' file' + (n === 1 ? '' : 's') : ''; })())]),
         h('div', { class: 'stat' + (vBeh.length ? ' bad' : '') }, [h('b', null, vBeh.length), h('span', null, 'behaviors verified')]),
         h('div', { class: 'stat' + (weak ? ' warn' : '') }, [h('b', null, weak), h('span', null, 'weak')]),
         h('div', { class: 'stat' }, [h('b', null, dropped.length), h('span', null, 'dropped by verifier')])
@@ -367,6 +368,12 @@ const REPORT = /*__BUMPSCAN_DATA__*/null;
         h('div', null, [h('div', { class: 'colh' }, 'Your code'), snippet(f.user_site)]),
         h('div', null, [h('div', { class: 'colh' }, 'Because'), f.cause.map(snippet)])
       ]),
+      f.more_sites && f.more_sites.length ? h('details', { class: 'sites' }, [
+        h('summary', null, '+' + f.more_sites.length + ' more site' + (f.more_sites.length === 1 ? '' : 's')),
+        h('ul', null, f.more_sites.map(function (s) {
+          return h('li', null, [h('code', null, stripPrefix(s.path) + ':' + s.start + (s.end > s.start ? '-' + s.end : '')), ' ', h('span', { class: 'q' }, s.quote)]);
+        }))
+      ]) : null,
       h('p', { class: 'vs' }, [h('b', null, 'Old vs new. '), f.old_vs_new]),
       f.fix && h('div', { class: 'fix' }, [h('div', { class: 'colh' }, [icon(ICONS.wrench, 13), 'Fix']), h('pre', null, f.fix)]),
       problems(c)

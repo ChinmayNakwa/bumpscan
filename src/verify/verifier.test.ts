@@ -139,3 +139,28 @@ describe('buildSnippets', () => {
     expect(Object.keys(s).some((k) => k.includes('nope'))).toBe(false);
   });
 });
+
+describe('more_sites', () => {
+  const good = { path: 'repo/src/app.ts', start: 5, end: 5, quote: 'x.other();' };
+  it('keeps verified sites, drops bad ones, dedupes the primary', () => {
+    const bad = { path: 'repo/src/app.ts', start: 1, end: 1, quote: 'nope();' };
+    const [r] = verifyBreaks([brk({ more_sites: [good, bad, bad, bad, brk().user_site, good, { path: 'new/lib/index.js', start: 1, end: 1, quote: 'exports.neu = 1;' }] })], ctx);
+    expect(r.status).toBe('verified');
+    expect(r.finding.more_sites).toEqual([good]);
+    expect(r.problems.join('\n')).toMatch(/dropped 4 of 7/);
+    expect(r.problems.join('\n')).toMatch(/over half/);
+  });
+  it('works without more_sites and with user_site missing', () => {
+    expect(verifyBreaks([brk()], ctx)[0].finding.more_sites).toEqual([]);
+    const { user_site: _u, ...noSite } = brk({ more_sites: [brk().user_site, good] });
+    const [r] = verifyBreaks([noSite], ctx);
+    expect(r.status).toBe('verified');
+    expect(r.finding.user_site.start).toBe(3);
+    expect(r.finding.more_sites).toEqual([good]);
+  });
+  it('a dropped finding keeps no sites', () => {
+    const [r] = verifyBreaks([brk({ user_site: { path: 'repo/nope', start: 1, end: 1, quote: 'q' }, more_sites: [good] })], ctx);
+    expect(r.status).toBe('dropped');
+    expect(r.finding.more_sites).toEqual([]);
+  });
+});

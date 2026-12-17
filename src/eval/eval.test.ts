@@ -4,6 +4,7 @@ import { findVersionChange, goldFiles, parseManifestPatch } from './manifest.js'
 import { fromCounts, microAverage, prf } from './metrics.js';
 import { matchBehavior, scorePlanted, type Expected } from './planted.js';
 import { renderMarkdown, type Results } from './render.js';
+import { breakCites, predictedFiles } from './runner.js';
 import type { BehaviorFinding, Checked, Report } from '../types.js';
 
 describe('manifest diff', () => {
@@ -150,5 +151,17 @@ describe('markdown', () => {
     expect(md).toContain('| c1 | express 4.0.0→5.0.0 | 120K | 2 (of 5) | 1.00/1.00/1.00 | 0.50/0.50/0.50 | 0.00/0.00/0.00 | 0 | n/a | n/a | n/a | 1 |');
     expect(md).toContain('**total (micro)**');
     expect(md).toContain('error: boom');
+  });
+});
+
+describe('more_sites in eval', () => {
+  const rep = {
+    breaks: [{ id: 'B1', status: 'verified', problems: [], finding: {
+      user_site: cite('repo/src/a.ts', 3, 3), more_sites: [cite('repo/src/b.ts', 7, 7), cite('repo/src/a.ts', 9, 9)], cause: [cite('new/x.js')],
+    } }],
+  } as unknown as Report;
+  it('counts more_sites in predicted files and citations', () => {
+    expect(predictedFiles(rep, ['verified']).sort()).toEqual(['src/a.ts', 'src/b.ts']);
+    expect(breakCites(rep)).toHaveLength(3);
   });
 });

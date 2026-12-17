@@ -13,7 +13,7 @@ import type { EvalCase } from './cases.js';
 import { renderHtml } from '../report/html.js';
 import { scan } from '../scan.js';
 import { cacheRoot, runOk, run } from '../util/run.js';
-import type { Report } from '../types.js';
+import { allSites, type Report } from '../types.js';
 
 async function readJson<T>(f: string): Promise<T | undefined> {
   try {
@@ -30,6 +30,22 @@ async function readJson<T>(f: string): Promise<T | undefined> {
  * Resumable: cases already in results.json are skipped unless force; with resume, cases with a saved
  * report.json are re-scored from disk without model calls. results.json/md are rewritten after every case.
  */
+/** Distinct repo files (without "repo/") cited by breaks with one of the statuses: user_site plus verified more_sites. */
+export function predictedFiles(report: Pick<Report, 'breaks'>, statuses: string[]): string[] {
+  return [
+    ...new Set(report.breaks.filter((b) => statuses.includes(b.status)).flatMap((b) => allSites(b.finding).map((s) => s.path.replace(/^repo\//, '')))),
+  ];
+}
+
+/** Hunk citations of verified breaks: every site and every repo/ cause. */
+export function breakCites(report: Pick<Report, 'breaks'>): { path: string; start: number; end: number }[] {
+  return report.breaks
+    .filter((b) => b.status === 'verified')
+    .flatMap((b) => [...allSites(b.finding), ...b.finding.cause])
+    .filter((ct) => ct.path.startsWith('repo/'))
+    .map((ct) => ({ path: ct.path.replace(/^repo\//, ''), start: ct.start, end: ct.end }));
+}
+
 export async function runEval(opts: {
   casesFile?: string;
   only?: string[];
@@ -186,19 +202,12 @@ async function runCase(c: EvalCase, baselines: string[], outDir: string, log: (m
     }));
   }
   const latencyMs = saved ? saved.calls.reduce((a, x) => a + (x.latencyMs ?? 0), 0) : Date.now() - t0;
-  const sitePaths = (st: string[]) => [
-    ...new Set(report.breaks.filter((b) => st.includes(b.status)).map((b) => b.finding.user_site.path.replace(/^repo\//, ''))),
-  ];
-  const verified = sitePaths(['verified']);
-  const weak = sitePaths(['verified', 'weak']);
+  const verified = predictedFiles(report, ['verified']);
+  const weak = predictedFiles(report, ['verified', 'weak']);
   await fs.mkdir(caseDir, { recursive: true });
   await fs.writeFile(path.join(caseDir, 'report.json'), JSON.stringify(report, null, 2));
   await fs.writeFile(path.join(caseDir, 'report.html'), await renderHtml(report));
-  const cites = report.breaks
-    .filter((b) => b.status === 'verified')
-    .flatMap((b) => [b.finding.user_site, ...b.finding.cause])
-    .filter((ct) => ct.path.startsWith('repo/'))
-    .map((ct) => ({ path: ct.path.replace(/^repo\//, ''), start: ct.start, end: ct.end }));
+  const cites = breakCites(report);
   const systems: CaseResult['systems'] = {
     bumpscan: { predicted: verified, prf: prf(verified, gold), prfWeak: prf(weak, gold), cites, hunk: scoreHunks(cites, hunks), tokens: report.context.totalTokens, latencyMs },
   };

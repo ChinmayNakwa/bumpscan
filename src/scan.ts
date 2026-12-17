@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type {
   BehaviorFinding,
-  BreakFinding,
+  RawBreakFinding,
   CallStats,
   PackedContext,
   PkgFlags,
@@ -255,11 +255,11 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
   });
   const base = { system: SYSTEM_PROMPT, prefix: ctx.prefix, cacheKey: ctx.prefixHash, effort: opts.effort ?? ('high' as const) };
 
-  let rawBreaks: BreakFinding[] = [];
+  let rawBreaks: RawBreakFinding[] = [];
   let rawBehaviors: BehaviorFinding[] = [];
   if (want.breakage) {
     log('call A: what breaks');
-    const r = await callSavant<{ summary: string; findings: BreakFinding[] }>({
+    const r = await callSavant<{ summary: string; findings: RawBreakFinding[] }>({
       ...base, label: 'breakage', task: breakageTask(target), schemaName: 'breakage', schema: BREAKAGE_SCHEMA,
     });
     rawBreaks = r.data.findings ?? [];
@@ -279,6 +279,11 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
   }
 
   report.breaks = verifyBreaks(rawBreaks, ctx);
+  if (want.breakage) {
+    const proposed = rawBreaks.reduce((a, f) => a + (Array.isArray(f.more_sites) ? f.more_sites.length : 0), 0);
+    const kept = report.breaks.reduce((a, b) => a + (b.finding.more_sites?.length ?? 0), 0);
+    log(`  more_sites: ${proposed} proposed, ${kept} verified`);
+  }
   report.behaviors = verifyBehaviors(rawBehaviors, ctx);
   report.snippets = buildSnippets(report.breaks, report.behaviors, ctx);
   report.verdict = computeVerdict(report.breaks, report.behaviors);

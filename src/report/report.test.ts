@@ -63,3 +63,26 @@ describe('toSarif', () => {
     expect(rs.find((x: any) => x.ruleId === 'bumpscan/behavior/network').level).toBe('error');
   });
 });
+
+describe('more_sites reporting', () => {
+  const withSites = (): Report => {
+    const r = sample();
+    const b = r.breaks.find((x) => x.status !== 'dropped')!;
+    b.finding.more_sites = Array.from({ length: 7 }, (_, i) => ({ path: `repo/src/m${i}.js`, start: i + 1, end: i + 1, quote: 'q' }));
+    return r;
+  };
+  it('terminal shows +N more with the first 5', () => {
+    const t = strip(formatTerminal(withSites()));
+    expect(t).toContain('+7 more sites: src/m0.js:1, src/m1.js:2, src/m2.js:3, src/m3.js:4, src/m4.js:5, ...');
+    expect(t).not.toContain('m5.js');
+    expect(t).toMatch(/Breaks in your code \(\d+ breaks? across \d+ files?\)/);
+  });
+  it('sarif emits a location per site', () => {
+    const r = withSites();
+    const n = (toSarif(r) as any).runs[0].results.map((x: any) => x.locations.length);
+    expect(Math.max(...n)).toBeGreaterThanOrEqual(8);
+  });
+  it('html embeds the sites', async () => {
+    expect(await renderHtml(withSites())).toContain('src/m6.js');
+  });
+});

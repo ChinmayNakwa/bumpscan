@@ -1,4 +1,4 @@
-import type { Citation, Report, Severity } from '../types.js';
+import { allSites, type Citation, type Report, type Severity } from '../types.js';
 
 const LEVEL: Record<Severity, 'error' | 'warning' | 'note'> = { high: 'error', medium: 'warning', low: 'note' };
 
@@ -30,7 +30,7 @@ export function toSarif(report: Report): object {
       ruleId,
       level: LEVEL[f.severity],
       message: { text: `${f.title}. ${f.old_vs_new} Fix: ${f.fix}` },
-      locations: [location(f.user_site)],
+      locations: allSites(f).map(location),
       relatedLocations: f.cause.map((x, i) => ({ id: i, ...location(x), message: { text: 'cause' } })),
       properties: { status: c.status, confidence: f.confidence, upgrade: label, id: c.id },
     });

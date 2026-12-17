@@ -6,6 +6,7 @@ import type {
   Citation,
   PackedContext,
   PackedFile,
+  RawBreakFinding,
   Snippet,
 } from '../types.js';
 
@@ -159,11 +160,41 @@ function checkList(
 
 /* ---------- findings ---------- */
 
-export function verifyBreaks(raw: BreakFinding[], ctx: PackedContext): Checked<BreakFinding>[] {
+/** Verify more_sites like user_site (repo/ file, lines, fuzzy quote). Failures are dropped and counted. */
+function verifySites(ix: Index, list: Citation[], primary: Citation | undefined, problems: string[]): Citation[] {
+  const seen = new Set<string>();
+  const key = (c: Citation) => `${c.path}:${c.start}-${c.end}`;
+  if (primary) seen.add(key(primary));
+  const kept: Citation[] = [];
+  let failed = 0;
+  for (const c of list) {
+    const r = checkCitation(ix, c);
+    if (!r.ok || r.file?.section !== 'repo') {
+      failed++;
+      continue;
+    }
+    const k = key(r.cit);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    kept.push(r.cit);
+  }
+  if (failed) {
+    problems.push(`more_sites: dropped ${failed} of ${list.length} unverified sites`);
+    if (failed * 2 > list.length) problems.push(`more_sites: over half failed verification (${failed}/${list.length})`);
+  }
+  return kept;
+}
+
+export function verifyBreaks(raw: RawBreakFinding[], ctx: PackedContext): Checked<BreakFinding>[] {
   const ix = buildIndex(ctx);
-  return raw.map((f, i) => {
+  return raw.map((f0, i) => {
     const problems: string[] = [];
     const id = `B${i + 1}`;
+    let extra = Array.isArray(f0.more_sites) ? f0.more_sites : [];
+    let primary = f0.user_site;
+    // a finding without user_site promotes its first more_site
+    if (!primary && extra.length) [primary, ...extra] = extra;
+    const f = { ...f0, user_site: primary as Citation };
     const site = checkCitation(ix, f.user_site);
     problems.push(...site.notes);
     const siteOk = site.ok && site.file?.section === 'repo';
@@ -172,6 +203,7 @@ export function verifyBreaks(raw: BreakFinding[], ctx: PackedContext): Checked<B
     const finding: BreakFinding = {
       ...f,
       user_site: siteOk ? site.cit : f.user_site,
+      more_sites: siteOk ? verifySites(ix, extra, site.cit, problems) : [],
       cause: causes.map((c) => c.cit),
     };
     if (!siteOk) return { id, status: 'dropped' as const, problems, finding };
@@ -245,6 +277,7 @@ export function buildSnippets(
     if (b.status === 'dropped') continue;
     add(b.finding.user_site);
     b.finding.cause.forEach(add);
+    // more_sites get no snippets: up to ~200 per finding would bloat the report
   }
   for (const h of behaviors) {
     if (h.status === 'dropped') continue;
