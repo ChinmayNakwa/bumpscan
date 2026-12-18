@@ -919,6 +919,41 @@ interface LibCollect {
   track?: Track;
 }
 
+const DEP_TEST_DIRS = new Set(['tests', 'test', '__tests__']);
+const DEP_SECTIONS = new Set<SectionKind>(['dep-changed-old', 'dep-changed-new', 'dep-new']);
+
+/**
+ * Test dirs of a transitive dependency that are safe to leave out of the context: directories named
+ * tests/test/__tests__ whose files nothing reaches (not `important`) and that no kept file of the
+ * package imports (cheap text heuristic, errs on keeping). Returns dirRel -> files inside.
+ */
+function skippableTestDirs(read: LibRead): Map<string, string[]> {
+  const dirs = new Map<string, string[]>();
+  const kept: string[] = [];
+  const testDirOf = (rel: string) => {
+    const segs = rel.split('/').slice(0, -1);
+    const i = segs.findIndex((x) => DEP_TEST_DIRS.has(x.toLowerCase()));
+    return i < 0 ? null : segs.slice(0, i + 1).join('/');
+  };
+  const blocked = new Set<string>();
+  for (const [rel, f] of read.files) {
+    const d = testDirOf(rel);
+    if (d === null) kept.push(rel);
+    else if (f.important) blocked.add(d);
+    else (dirs.get(d) ?? dirs.set(d, []).get(d)!).push(rel);
+  }
+  for (const d of blocked) dirs.delete(d);
+  for (const d of [...dirs.keys()]) {
+    const name = escRe(d.split('/').pop()!);
+    const re = new RegExp(
+      `(?:\\bfrom\\s+[\\w.]*\\.?${name}\\b|\\bimport\\s+[\\w.]*\\.?${name}\\b|\\bfrom\\s+[\\w.]+\\s+import\\s+[^\\n]*\\b${name}\\b|(?:require\\(|\\bfrom\\s*|import\\()\\s*['"][^'"]*\\/${name}(?:\\/|['"]))`,
+      'i',
+    );
+    if (kept.some((k) => re.test(read.files.get(k)!.text))) dirs.delete(d);
+  }
+  return dirs;
+}
+
 const skipDirLabel = (n: number) => `(${n} files in test/docs/examples dirs)`;
 
 function collectLib(
@@ -930,8 +965,21 @@ function collectLib(
   out: PackedFile[],
   keep: (rel: string, f: LibFile) => boolean,
 ) {
+  let testSkip: Map<string, string[]> | undefined;
+  if (DEP_SECTIONS.has(section) && !c.extraFlags?.includes(COMPANION_FLAG)) {
+    testSkip = skippableTestDirs(read);
+    for (const [d, rels] of testSkip) {
+      let tokens = 0;
+      for (const r of rels) {
+        const f = read.files.get(r)!;
+        tokens += f.partial ? f.partial.totalTokens : estimateTokens(f.text);
+      }
+      c.excluded.push({ path: `${prefix}/${d}/`, reason: 'dependency-tests', tokens });
+    }
+  }
+  const skippedFile = new Set([...(testSkip?.values() ?? [])].flat());
   for (const [rel, f] of read.files) {
-    if (!keep(rel, f)) continue;
+    if (skippedFile.has(rel) || !keep(rel, f)) continue;
     const ctxPath = `${prefix}/${rel}`;
     const file = makeFile(section, ctxPath, f.text, f.prio ?? prio(rel), {
       lib: true,
