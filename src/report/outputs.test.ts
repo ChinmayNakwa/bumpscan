@@ -45,12 +45,12 @@ describe('index.html', () => {
     expect(fs.readdirSync(d).filter((f) => f.endsWith('.html') && f !== 'index.html')).toHaveLength(2);
     expect(w.sarif).toBeTruthy();
     const idx = fs.readFileSync(path.join(d, 'index.html'), 'utf8');
-    expect(idx).toContain('verdict GO');
-    expect(idx).toContain('verdict BLOCK');
+    expect(idx).toContain('v-GO');
+    expect(idx).toContain('v-BLOCK');
     expect(idx).not.toContain('<img src=x');
     expect(idx).toContain('&lt;img src=x onerror=alert(1)&gt;');
-    expect(idx).toContain('2 runs');
-    expect(idx.indexOf('verdict BLOCK')).toBeLessThan(idx.indexOf('verdict GO')); // newest first
+    expect(idx).toContain('2 runs, 1 blocked');
+    expect(idx.indexOf('>Block<')).toBeLessThan(idx.indexOf('>Go<')); // newest first
   });
   it('includes legacy report.json', async () => {
     const d = tmp();

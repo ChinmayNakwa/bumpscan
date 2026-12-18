@@ -228,6 +228,6 @@ describe('rendering', () => {
     r.signals = signals;
     const html = await renderHtml(r);
     expect(html).toContain('block one');
-    expect(html).toContain('Checks (deterministic)');
+    expect(html).toContain('Advisories and checks');
   });
 });

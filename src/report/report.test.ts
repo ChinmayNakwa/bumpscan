@@ -120,11 +120,34 @@ async function runTemplate(r: Report): Promise<{ text: string; title: string }> 
   return { text: root.text.replace(/\s+/g, ' '), title: doc.title };
 }
 
+describe('memo headline', () => {
+  const headline = async (mut: (r: Report) => void) => {
+    const r = sample();
+    mut(r);
+    const t = (await runTemplate(r)).text;
+    return t;
+  };
+  it('GO and DRY RUN', async () => {
+    expect(await headline((r) => { r.verdict.level = 'GO'; r.breaks = []; r.behaviors = []; r.signals = []; })).toContain('No breaks in your code and no risky new behavior.');
+    expect(await headline((r) => { r.verdict.level = 'DRY RUN'; r.breaks = []; r.behaviors = []; })).toContain('Dry run: nothing was sent to the model.');
+  });
+  it('BLOCK with breaks and with none', async () => {
+    const t = await headline(() => {});
+    expect(t).toMatch(/\d+ breaks? in your code( and \d+ risky behaviors?)?: do not merge as is\./);
+    const t2 = await headline((r) => { r.breaks = []; r.behaviors = r.behaviors.slice(0, 1); r.signals = []; });
+    expect(t2).toContain('Safe for your code, but 1 finding needs a decision before you merge.');
+  });
+  it('REVIEW', async () => {
+    const t = await headline((r) => { r.verdict.level = 'REVIEW'; r.breaks = []; r.behaviors = r.behaviors.slice(0, 2); r.signals = []; });
+    expect(t).toMatch(/Probably fine, but \d+ items? needs? a look before you merge\./);
+  });
+});
+
 describe('add mode', () => {
   it('upgrade report is unaffected by the add-mode code paths', async () => {
     const { text, title } = await runTemplate(sample());
     expect(title).toContain('fast-parse 1.4.2 → 2.0.0');
-    expect(text).toContain('Breaks in your code');
+    expect(text).toContain('in your code');
     expect(text).not.toContain('Install review');
   });
 
@@ -140,14 +163,12 @@ describe('add mode', () => {
   it('html: install-review title, flags with explanations, no breakage section', async () => {
     const { text, title } = await runTemplate(addSample());
     expect(title).toBe('bumpscan: Install review: chalkk@5.3.1 (BLOCK)');
-    expect(text).toContain('compared with previous release 5.3.0');
-    expect(text).toContain('Flags (6)');
+    expect(text).toContain('Install review · chalkk@5.3.1 · compared with 5.3.0');
+    expect(text).toContain('before you install.');
     expect(text).toContain('typosquat-of:chalk');
     expect(text).toContain('one character away from the popular package "chalk"');
-    expect(text).toContain('Behavior to review');
-    expect(text).not.toContain('Breaks in your code');
-    expect(text).not.toContain('breaks verified');
-    expect(text).not.toContain('No breaking changes');
+    expect(text).not.toContain('in your code');
+    expect(text).not.toContain('No breaks found');
   });
 
   it('terminal: add-mode layout', () => {
@@ -177,8 +198,9 @@ describe('add mode', () => {
     const r = addSample();
     r.repo = { name: '', files: 0 };
     expect(strip(formatTerminal(r))).not.toContain('repo:');
-    expect((await runTemplate(r)).text).not.toContain('repo:');
-    expect((await runTemplate(addSample())).text).toContain('repo:');
+    const without = (await runTemplate(r)).text;
+    expect(without).not.toContain(addSample().repo.name + ' ·');
+    expect((await runTemplate(addSample())).text).toContain(addSample().repo.name + ' ·');
   });
 
   it('targetFlags matches PyPI names after normalization', () => {

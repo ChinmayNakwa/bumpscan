@@ -107,7 +107,30 @@ function when(iso: string): string {
   return `${s.slice(0, 10)} ${s.slice(11, 13)}:${s.slice(13, 15)}:${s.slice(15, 17)}`;
 }
 
-export function renderIndex(rows: Row[]): string {
+const INDEX_CSS = `:root{color-scheme:light dark;--bg:#fff;--ink:#1a1a1a;--muted:#6b6b6b;--line:#e6e6e6;--block:#b3261e;--review:#a15c00;--go:#1f6f43;--dry:#6b6b6b;--serif:"Iowan Old Style","Charter","Source Serif Pro",Georgia,serif;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root{--bg:#141414;--ink:#ececec;--muted:#a0a0a0;--line:#2c2c2c;--block:#ff8a80;--review:#f0b45a;--go:#6fcf97;--dry:#a0a0a0}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 var(--sans)}
+.page{max-width:720px;margin:0 auto;padding:32px 24px 72px}
+.top{display:flex;justify-content:space-between;gap:4px 24px;flex-wrap:wrap;font-size:14px;color:var(--muted);padding-bottom:12px;border-bottom:1px solid var(--ink)}
+h1{font:500 44px/1.08 var(--serif);letter-spacing:-.01em;margin:40px 0 12px}
+p.sub{color:var(--muted);margin:0 0 32px}
+a{color:inherit;text-decoration:underline;text-decoration-color:var(--muted);text-underline-offset:3px}a:hover{text-decoration-color:var(--ink)}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.tw{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:10px 14px 10px 0;border-bottom:1px solid var(--line)}
+th{font-weight:500;font-size:14px;color:var(--muted);border-bottom:1px solid var(--ink);white-space:nowrap}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}td.when{white-space:nowrap;font-size:14px;color:var(--muted)}
+td.v{white-space:nowrap;font-weight:600;color:var(--vc)}.v-BLOCK{--vc:var(--block)}.v-REVIEW{--vc:var(--review)}.v-GO{--vc:var(--go)}.v-DRY{--vc:var(--dry)}
+.sec{display:block;font-size:14px;color:var(--muted)}.hot{color:var(--block)}
+@media (max-width:520px){h1{font-size:34px}.page{padding:24px 20px 56px}}`;
+
+const WORD: Record<string, string> = { BLOCK: 'Block', REVIEW: 'Review', GO: 'Go', 'DRY RUN': 'Dry run' };
+const ECO: Record<string, string> = { npm: 'npm', pypi: 'PyPI', local: 'local' };
+
+export function renderIndex(rows: Row[], dirName = ''): string {
+  const blocked = rows.filter((x) => x.report.verdict.level === 'BLOCK').length;
+  const title = rows.length === 1 ? '1 run' : `${rows.length} runs, ${blocked ? `${blocked} blocked` : 'all clear'}`;
+  const version = rows[0]?.report.tool.version ?? '';
   const body = rows
     .map(({ report: r, html, file, time }) => {
       const lvl = r.verdict.level;
@@ -116,41 +139,34 @@ export function renderIndex(rows: Row[]): string {
       const breaks = (r.breaks ?? []).filter((x) => x.status === 'verified').length;
       const behaviors = (r.behaviors ?? []).filter((x) => x.status === 'verified').length;
       const link = html ?? file;
-      const label = html ? 'open' : 'json';
-      return `<tr><td class="mono">${time ? esc(when(r.createdAt)) : '?'}</td><td class="mono">${esc(r.target.name)}</td>` +
-        `<td class="mono">${add ? `install review (${esc(r.target.to)})` : `${esc(r.target.from)} &rarr; ${esc(r.target.to)}`}</td>` +
-        `<td>${esc(r.target.eco)}</td><td><span class="verdict ${esc(cls)}">${esc(lvl)}</span></td>` +
-        `<td class="n">${breaks}</td><td class="n">${behaviors}</td><td><a href="${esc(encodeURI(link).replace(/#/g, '%23').replace(/\?/g, '%3F'))}">${label}</a></td></tr>`;
+      const href = esc(encodeURI(link).replace(/#/g, '%23').replace(/\?/g, '%3F'));
+      const sub = add ? `install review · ${esc(r.target.to)}` : `${esc(r.target.from)} &rarr; ${esc(r.target.to)} · ${esc(ECO[r.target.eco] ?? r.target.eco)}`;
+      const w = time ? esc(when(r.createdAt)) : '?';
+      return `<tr><td class="v v-${esc(cls)}">${esc(WORD[lvl] ?? lvl)}</td>` +
+        `<td><a href="${href}">${esc(r.target.name)}</a><span class="sec">${sub}</span></td>` +
+        `<td class="n">${breaks}</td><td class="n${behaviors ? ' hot' : ''}">${behaviors}</td><td class="when">${w}</td></tr>`;
     })
     .join('\n');
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>bumpscan runs</title>
 <style>
-:root{--bg:#f6f7f9;--card:#fff;--ink:#14181f;--muted:#5b6472;--line:#e3e6eb;--soft:#eef0f4;--accent:#3b5bdb;--red:#c92a2a;--red-bg:#fdecec;--amber:#b35c00;--amber-bg:#fff2dd;--green:#1f7a45;--green-bg:#e3f5ea;--shadow:0 1px 2px rgba(16,24,40,.05),0 4px 14px rgba(16,24,40,.04);--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;--sans:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
-@media (prefers-color-scheme:dark){:root{--bg:#0e1116;--card:#161b22;--ink:#e8ecf2;--muted:#98a2b3;--line:#2a313c;--soft:#1e2530;--accent:#8fa8ff;--red:#ff7b7b;--red-bg:#3a1d20;--amber:#f2b04a;--amber-bg:#36291199;--green:#58d08a;--green-bg:#14301f;--shadow:none}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 var(--sans)}
-main{max-width:1000px;margin:0 auto;padding:28px 20px}h1{font-size:20px;margin:0 0 4px}p.sub{color:var(--muted);margin:0 0 18px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);overflow-x:auto}
-table{border-collapse:collapse;width:100%}th,td{padding:9px 12px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
-th{font-size:12px;color:var(--muted);font-weight:600;background:var(--soft)}tr:last-child td{border-bottom:0}
-.mono{font-family:var(--mono);font-size:13px}.n{text-align:right;font-variant-numeric:tabular-nums}a{color:var(--accent)}
-.verdict{display:inline-block;padding:1px 9px;border-radius:99px;font-weight:700;font-size:12px;color:var(--vc);background:var(--vbg);border:1px solid var(--vc)}
-.verdict.BLOCK{--vc:var(--red);--vbg:var(--red-bg)}.verdict.REVIEW{--vc:var(--amber);--vbg:var(--amber-bg)}.verdict.GO{--vc:var(--green);--vbg:var(--green-bg)}.verdict.DRY{--vc:#64748b;--vbg:transparent}
-</style></head><body><main>
-<h1>bumpscan runs</h1><p class="sub">${rows.length} run${rows.length === 1 ? '' : 's'}, newest first. Verified breaks and behaviors are counted.</p>
-<div class="card"><table>
-<thead><tr><th>Date</th><th>Package</th><th>Change</th><th>Ecosystem</th><th>Verdict</th><th class="n">Breaks</th><th class="n">Behaviors</th><th>Report</th></tr></thead>
+${INDEX_CSS}
+</style></head><body><div class="page">
+<div class="top"><span>bumpscan ${esc(version)}</span><span>${esc(dirName)}</span></div>
+<h1>${esc(title)}</h1><p class="sub">Newest first. Each row opens its full report.</p>
+<div class="tw"><table>
+<thead><tr><th scope="col">Verdict</th><th scope="col">Package</th><th scope="col" class="n">Breaks</th><th scope="col" class="n">Behaviors</th><th scope="col">Run</th></tr></thead>
 <tbody>
 ${body}
 </tbody></table></div>
-</main></body></html>
+</div></body></html>
 `;
 }
 
 /** Rebuilds index.html from every bumpscan report .json in dir. Never deletes anything. */
 export async function writeIndex(dir: string): Promise<string> {
   const file = path.join(dir, 'index.html');
-  await fs.writeFile(file, renderIndex(await readRows(dir)));
+  await fs.writeFile(file, renderIndex(await readRows(dir), path.basename(dir)));
   return file;
 }

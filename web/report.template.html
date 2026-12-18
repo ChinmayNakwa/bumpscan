@@ -7,184 +7,81 @@
 <style>
 :root{
   color-scheme: light dark;
-  --bg:#f6f7f9; --card:#fff; --ink:#14181f; --muted:#5b6472; --line:#e3e6eb; --soft:#eef0f4;
-  --accent:#3b5bdb; --accent-soft:#e8edff;
-  --red:#c92a2a; --red-bg:#fdecec; --amber:#b35c00; --amber-bg:#fff2dd; --green:#1f7a45; --green-bg:#e3f5ea;
-  --code-bg:#f3f5f8; --hl:#fff4c2; --hl-bar:#e0a800; --add:#e6f6ea; --del:#fdeaea;
-  --s-lib-old:#8a94a6; --s-lib-new:#3b5bdb; --s-dep-changed-old:#b794f4; --s-dep-changed-new:#7c4dff;
-  --s-dep-new:#e8590c; --s-changelog:#0b8a7d; --s-meta:#b8a24a; --s-repo:#2b8a3e;
-  --shadow:0 1px 2px rgba(16,24,40,.05),0 4px 14px rgba(16,24,40,.04);
-  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
-  --sans:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  --bg:#fff; --ink:#1a1a1a; --muted:#6b6b6b; --line:#e6e6e6; --code-bg:#fafafa; --hl:#fff3cf;
+  --block:#b3261e; --review:#a15c00; --go:#1f6f43; --dry:#6b6b6b;
+  --add:#e9f6ed; --del:#fbeceb;
+  --serif:"Iowan Old Style","Charter","Source Serif Pro",Georgia,serif;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 }
 @media (prefers-color-scheme:dark){:root{
-  --bg:#0e1116; --card:#161b22; --ink:#e8ecf2; --muted:#98a2b3; --line:#2a313c; --soft:#1e2530;
-  --accent:#8fa8ff; --accent-soft:#1f2a4d;
-  --red:#ff7b7b; --red-bg:#3a1d20; --amber:#f2b04a; --amber-bg:#36291199; --green:#58d08a; --green-bg:#14301f;
-  --code-bg:#0f141b; --hl:#3a3414; --hl-bar:#e0b020; --add:#10301c; --del:#3a1a1d;
-  --s-lib-old:#7d879a; --s-lib-new:#6f8cff; --s-dep-changed-old:#a98be0; --s-dep-changed-new:#9b7bff;
-  --s-dep-new:#ff8a4c; --s-changelog:#2cc4b4; --s-meta:#d1ba5e; --s-repo:#52c46a;
-  --shadow:none;
+  --bg:#141414; --ink:#ececec; --muted:#a0a0a0; --line:#2c2c2c; --code-bg:#1b1b1b; --hl:#2d2813;
+  --block:#ff8a80; --review:#f0b45a; --go:#6fcf97; --dry:#a0a0a0;
+  --add:#16281c; --del:#2e1b1a;
 }}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--sans)}
-code,pre,.mono{font-family:var(--mono)}
-a{color:var(--accent)}
-:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
-.wrap{max-width:1100px;margin:0 auto;padding:0 24px 64px}
-/* top bar */
-.topbar{background:var(--card);border-bottom:1px solid var(--line);position:relative;overflow:hidden}
-.topbar .wrap{display:flex;align-items:center;gap:18px;flex-wrap:wrap;padding-top:16px;padding-bottom:16px}
-.brand{display:flex;align-items:center;gap:8px;font-weight:700;letter-spacing:-.01em;font-size:17px}
-.brand svg{color:var(--accent)}
-.target{font-family:var(--mono);font-size:15px;font-weight:600}
-.target .arrow{color:var(--muted);margin:0 6px}
-.badge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600;background:var(--soft);color:var(--muted);border:1px solid var(--line)}
-.meta{margin-left:auto;color:var(--muted);font-size:13px;display:flex;gap:14px;flex-wrap:wrap}
-.ribbon{position:absolute;top:10px;right:-38px;transform:rotate(35deg);background:var(--amber);color:#fff;font-size:10px;font-weight:800;letter-spacing:.12em;padding:3px 44px;box-shadow:0 1px 3px rgba(0,0,0,.25)}
-@media (prefers-color-scheme:dark){.ribbon{color:#1b1200}}
-/* cards */
-main{padding-top:24px}
-.hero{display:grid;grid-template-columns:1.05fr 1.35fr 1fr;gap:16px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px;box-shadow:var(--shadow)}
-.card h2{margin:0 0 12px;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:700}
-.verdict{border-top:4px solid var(--vc)}
-.verdict.BLOCK{--vc:var(--red);--vbg:var(--red-bg)} .verdict.REVIEW{--vc:var(--amber);--vbg:var(--amber-bg)} .verdict.GO{--vc:var(--green);--vbg:var(--green-bg)} .verdict.DRY{--vc:#64748b;--vbg:transparent}
-.verdict .level{font-size:44px;line-height:1;font-weight:800;letter-spacing:-.03em;color:var(--vc);display:flex;align-items:center;gap:12px;margin-bottom:14px}
-.verdict .level svg{flex:none}
-.verdict ul{margin:0;padding:0;list-style:none;display:grid;gap:8px}
-.verdict li{padding-left:16px;position:relative;font-size:14px}
-.verdict li::before{content:"";position:absolute;left:0;top:.6em;width:7px;height:7px;border-radius:2px;background:var(--vc)}
-.big{font-size:32px;font-weight:750;letter-spacing:-.02em;line-height:1.1}
-.big small{font-size:15px;font-weight:500;color:var(--muted);letter-spacing:0}
-.bar{display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--soft);margin:14px 0 12px;gap:1px}
-.bar i{display:block;min-width:2px}
-.legend{display:grid;grid-template-columns:1fr 1fr;gap:3px 14px;font-size:12.5px;color:var(--muted)}
-.legend div{display:flex;align-items:center;gap:6px;white-space:nowrap}
-.legend b{margin-left:auto;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
-.sw{width:9px;height:9px;border-radius:2px;flex:none}
-.sub{color:var(--muted);font-size:13px;margin-top:10px}
-.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.stat{background:var(--soft);border-radius:8px;padding:10px 12px}
-.stat b{display:block;font-size:24px;line-height:1.1;font-variant-numeric:tabular-nums}
-.stat span{font-size:12px;color:var(--muted)}
-.stat.bad b{color:var(--red)} .stat.warn b{color:var(--amber)}
-.funnel{margin:12px 0 0;font-size:13px;color:var(--muted)}
-.funnel b{color:var(--ink)}
-.calls{margin-top:10px;font-size:12px;color:var(--muted);display:grid;gap:2px;font-family:var(--mono)}
-/* deps */
-.deps{margin-top:16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.deps .lbl{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:700;margin-right:4px}
-.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--card);border-radius:8px;padding:4px 10px;font-family:var(--mono);font-size:13px}
-.chip .op{font-weight:800}
-.chip.add{border-color:var(--green)} .chip.add .op{color:var(--green)}
-.chip.chg{border-color:var(--amber)} .chip.chg .op{color:var(--amber)}
-.chip.rem{border-color:var(--red)} .chip.rem .op{color:var(--red)}
-.flag{font-family:var(--sans);font-size:11px;font-weight:700;padding:0 6px;border-radius:999px;background:var(--red-bg);color:var(--red)}
-.flagcard{margin-top:16px;border-left:4px solid var(--red)}
-.flagcard ul{margin:0;padding:0;list-style:none;display:grid;gap:10px}
-.flagcard li{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
-.flagcard .flag{font-family:var(--mono);font-size:13px;padding:2px 8px}
-.sigcard{margin-top:16px;border-left:4px solid var(--amber)}
-.sigcard ul{margin:0;padding:0;list-style:none;display:grid;gap:8px}
-.sigcard li{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
-.sigcard .lvl{font-family:var(--mono);font-size:12px;font-weight:800;text-transform:uppercase;min-width:60px}
-.sigcard .lvl.block{color:var(--red)} .sigcard .lvl.review{color:var(--amber)} .sigcard .lvl.info{color:var(--muted)}
-.sigcard .pkg{font-family:var(--mono);font-size:13px}
-.sigcard .sid{font-family:var(--mono);font-size:12px;color:var(--muted)}
-.flagcard .why{color:var(--muted);font-size:14px}
-.target .sub{display:block;font-family:var(--sans);font-size:12px;font-weight:500;color:var(--muted)}
-.chip.none{color:var(--muted);border-style:dashed}
-/* tabs */
-.tabs{display:flex;gap:4px;margin:28px 0 16px;border-bottom:1px solid var(--line);overflow-x:auto}
-.tab{appearance:none;background:none;border:0;border-bottom:2px solid transparent;padding:10px 14px;font:inherit;font-weight:600;color:var(--muted);cursor:pointer;white-space:nowrap;margin-bottom:-1px}
-.tab:hover{color:var(--ink)}
-.tab[aria-selected=true]{color:var(--ink);border-bottom-color:var(--accent)}
-.tab .n{display:inline-block;margin-left:6px;min-width:20px;text-align:center;padding:0 6px;border-radius:999px;background:var(--soft);font-size:12px}
-.tab .n.hot{background:var(--red-bg);color:var(--red)}
-.panel[hidden]{display:none}
-.summary{color:var(--muted);margin:0 0 16px}
-.empty{padding:36px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:12px}
-/* findings */
-.filehead{display:flex;align-items:center;gap:8px;margin:22px 0 10px;font-family:var(--mono);font-size:13.5px;font-weight:600}
-.filehead svg{color:var(--muted)}
-.finding{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--sev);border-radius:12px;padding:18px 20px;margin-bottom:14px;box-shadow:var(--shadow)}
-.finding.high{--sev:var(--red)} .finding.medium{--sev:var(--amber)} .finding.low{--sev:var(--muted)}
-.finding.weak{opacity:.78;border-style:dashed;border-left-style:solid}
-.finding.dropped{opacity:.9}
-.fhead{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:6px}
-.pill{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;padding:2px 8px;border-radius:5px;color:#fff;background:var(--sev)}
-@media (prefers-color-scheme:dark){.pill{color:#14100a}}
-.tag{font-size:12px;font-family:var(--mono);padding:1px 8px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--line)}
-.tag.weak{background:var(--amber-bg);color:var(--amber);border-color:var(--amber)}
-.conf{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
-.meter{width:70px;height:6px;border-radius:3px;background:var(--soft);overflow:hidden}
-.meter i{display:block;height:100%;background:var(--sev)}
-.ftitle{margin:4px 0 12px;font-size:17px;font-weight:650;line-height:1.35}
-.cols{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-.colh{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 6px}
-.snip{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--code-bg);margin-bottom:8px}
-.snip .path{font:12px var(--mono);padding:5px 10px;border-bottom:1px solid var(--line);color:var(--muted);background:var(--soft);overflow-wrap:anywhere}
-.snip pre{margin:0;overflow-x:auto;font-size:12.5px;line-height:1.55;padding:4px 0}
-.ln{display:flex}
-.ln .no{flex:none;width:44px;text-align:right;padding-right:10px;color:var(--muted);user-select:none;opacity:.8}
-.ln .tx{white-space:pre;padding-right:12px;flex:1 0 auto}
-.ln.hl{background:var(--hl);box-shadow:inset 3px 0 0 var(--hl-bar)}
-.ln.hl .no{color:var(--ink);opacity:1}
-.quote{font:12.5px var(--mono);white-space:pre-wrap;padding:8px 10px;color:var(--muted)}
-.vs{margin:12px 0 0;font-size:14px}
-.sites{margin:12px 0 0;font-size:13px}.sites summary{cursor:pointer;font-weight:650}.sites ul{margin:6px 0 0;padding-left:18px;max-height:260px;overflow:auto}.sites .q{color:#6b7280}
-.vs b{font-weight:650}
-.fix{margin-top:12px}
-.fix pre,.diff pre{margin:0;padding:10px 12px;border-radius:8px;background:var(--code-bg);border:1px solid var(--line);overflow-x:auto;font-size:12.5px;white-space:pre-wrap}
-.fix .colh{display:flex;align-items:center;gap:6px;color:var(--green)}
-.problem{margin-top:10px;padding:8px 12px;border-radius:8px;background:var(--amber-bg);color:var(--amber);font-size:13px}
-.problem.drop{background:var(--red-bg);color:var(--red)}
-/* behavior */
-.cap{background:var(--sev)}
-.pkg{font-family:var(--mono);font-size:12.5px;color:var(--muted)}
-.flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:6px;margin:14px 0}
-.node{font:12px var(--mono);padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--soft);display:flex;flex-direction:column;justify-content:center}
-.node small{font:11px var(--sans);color:var(--muted)}
-.node.sink{background:var(--red-bg);border-color:var(--red);color:var(--red);font-weight:700}
-.node.sink.low{background:var(--soft);border-color:var(--line);color:var(--ink)}
-.arr{align-self:center;color:var(--muted)}
-.reach{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0;font-size:13px}
-.reach .chip{padding:2px 8px;font-size:12px;background:var(--accent-soft);border-color:transparent;color:var(--accent)}
-.cl{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;padding:3px 10px;border-radius:6px;margin-top:6px}
-.cl.no{background:var(--red-bg);color:var(--red)} .cl.yes{background:var(--green-bg);color:var(--green)}
-.cl em{font-weight:400;font-style:italic}
-details{margin-top:10px}
-summary{cursor:pointer;font-size:13px;color:var(--accent);font-weight:600}
-details .snip{margin-top:8px}
-/* tables */
-table{width:100%;border-collapse:collapse;font-size:13.5px;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
-th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line)}
-th{font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);background:var(--soft)}
-td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;font-family:var(--mono)}
-tr:last-child td{border-bottom:0}
-h3{margin:26px 0 10px;font-size:14px}
-.tblwrap{overflow-x:auto}
-.pbar{display:inline-block;width:80px;height:6px;border-radius:3px;background:var(--soft);vertical-align:middle;margin-left:8px;overflow:hidden}
-.pbar i{display:block;height:100%}
-/* patch */
-.diff{margin-top:32px}
-.diff .hd{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
-.diff .hd h3{margin:0 8px 0 0;font-size:17px}
-.diff pre{padding:6px 0;white-space:pre}
-.dl{display:block;padding:0 12px;min-width:max-content}
-.dl.add{background:var(--add);color:var(--green)} .dl.del{background:var(--del);color:var(--red)} .dl.hunk{color:var(--accent);background:var(--accent-soft)} .dl.file{font-weight:700}
-.ok{background:var(--green-bg);color:var(--green);border-color:transparent} .bad{background:var(--red-bg);color:var(--red);border-color:transparent}
-footer{margin-top:40px;color:var(--muted);font-size:12.5px;text-align:center}
-@media (max-width:980px){.hero{grid-template-columns:1fr 1fr}.hero .verdict{grid-column:1/-1}}
-@media (max-width:760px){.hero{grid-template-columns:1fr}.cols{grid-template-columns:1fr}.wrap{padding:0 16px 48px}.meta{margin-left:0}.conf{margin-left:0}.legend{grid-template-columns:1fr}}
-@media print{.tabs{display:none}.panel[hidden]{display:block}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 var(--sans)}
+.page{max-width:720px;margin:0 auto;padding:32px 24px 72px}
+code,pre{font-family:var(--mono)}
+a{color:inherit;text-decoration:underline;text-decoration-color:var(--muted);text-underline-offset:3px}
+a:hover{text-decoration-color:var(--ink)}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.muted{color:var(--muted)}
+.sample{margin:0 0 12px;color:var(--muted);font-size:14px}
+.top{display:flex;justify-content:space-between;gap:4px 24px;flex-wrap:wrap;font-size:14px;color:var(--muted);padding-bottom:12px;border-bottom:1px solid var(--ink)}
+.kicker{margin:40px 0 8px;color:var(--muted);font-size:15px;overflow-wrap:anywhere}
+h1{font:500 44px/1.08 var(--serif);letter-spacing:-.01em;margin:0 0 20px;overflow-wrap:anywhere}
+h2{font:500 24px/1.25 var(--serif);margin:40px 0 12px;overflow-wrap:anywhere}
+h3{font:600 15px/1.4 var(--sans);margin:20px 0 6px}
+p{margin:0 0 14px;overflow-wrap:anywhere}
+.vline{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0;color:var(--muted)}
+.vline svg{flex:none;color:var(--vc)}
+.vline .word{color:var(--vc);font-weight:600}
+.v-BLOCK{--vc:var(--block)} .v-REVIEW{--vc:var(--review)} .v-GO{--vc:var(--go)} .v-DRY{--vc:var(--dry)}
+ol,ul{margin:0 0 14px;padding-left:24px}
+li{margin:0 0 6px;overflow-wrap:anywhere}
+.meta{color:var(--muted);font-size:14px;margin:10px 0 0}
+.bad{color:var(--block)}
+.snip{border:1px solid var(--line);background:var(--code-bg);margin:0 0 12px;min-width:0}
+.snip .path{font:13px/1.4 var(--mono);color:var(--muted);padding:6px 12px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.snip pre{margin:0;padding:6px 0;overflow-x:auto;font-size:13px;line-height:1.55}
+.ln{display:flex;min-width:max-content}
+.ln .no{flex:none;width:44px;text-align:right;padding-right:12px;color:var(--muted);user-select:none}
+.ln .tx{white-space:pre;padding-right:12px}
+.ln.hl{background:var(--hl)}
+.ln.hl .no{color:var(--ink)}
+.quote{font:13px/1.55 var(--mono);white-space:pre-wrap;padding:8px 12px;color:var(--muted);overflow-wrap:anywhere}
+pre.plain{margin:0 0 12px;padding:10px 12px;border:1px solid var(--line);background:var(--code-bg);overflow-x:auto;font-size:13px;line-height:1.55;white-space:pre-wrap}
+pre.diff{margin:8px 0 0;padding:6px 0;border:1px solid var(--line);background:var(--code-bg);overflow-x:auto;font-size:13px;line-height:1.55}
+.dl{display:block;padding:0 12px;min-width:max-content;white-space:pre}
+.dl.add{background:var(--add)} .dl.del{background:var(--del)} .dl.file{font-weight:600} .dl.hunk{color:var(--muted)}
+details{margin:10px 0 14px}
+summary{cursor:pointer;color:var(--muted);font-size:15px}
+summary:hover{color:var(--ink)}
+details>*:not(summary){margin-top:10px}
+details ul{max-height:320px;overflow:auto;font-size:14px}
+.tw{overflow-x:auto;margin:0 0 14px}
+.tw.tall{max-height:420px;overflow-y:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:8px 12px 8px 0;border-bottom:1px solid var(--line)}
+th{font-weight:500;color:var(--muted);border-bottom:1px solid var(--ink);white-space:nowrap}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+td.mono,.mono{font-family:var(--mono);font-size:13px;overflow-wrap:anywhere}
+td.pkg{font-family:var(--mono);font-size:13px;overflow-wrap:anywhere;min-width:140px}
+.foot{margin-top:56px;padding-top:14px;border-top:1px solid var(--ink);color:var(--muted);font-size:14px}
+.foot p{margin:0 0 6px}
+@media (max-width:520px){h1{font-size:34px}.page{padding:24px 20px 56px}}
+@media print{
+  :root{color-scheme:light}
+  .tw.tall,details ul{max-height:none;overflow:visible}
+  .page{max-width:none}
+}
 </style>
 </head>
 <body>
 <noscript><p style="padding:24px">bumpscan report: enable JavaScript to view it.</p></noscript>
-<div id="app"></div>
+<div class="page" id="app"></div>
 <script>
 const REPORT = /*__BUMPSCAN_DATA__*/null;
 (function () {
@@ -192,14 +89,13 @@ const REPORT = /*__BUMPSCAN_DATA__*/null;
   if (!REPORT) { document.getElementById('app').textContent = 'No report data embedded.'; return; }
   var R = REPORT;
 
-  /* ---------- helpers ---------- */
+  /* ---------- helpers (all text goes through textContent / text nodes; never innerHTML) ---------- */
   function h(tag, attrs, kids) {
     var el = document.createElement(tag);
     if (attrs) for (var k in attrs) {
       var v = attrs[k];
       if (v == null || v === false) continue;
       if (k === 'class') el.className = v;
-      else if (k === 'style') el.setAttribute('style', v);
       else el.setAttribute(k, v === true ? '' : String(v));
     }
     add(el, kids);
@@ -213,29 +109,23 @@ const REPORT = /*__BUMPSCAN_DATA__*/null;
   var SVGNS = 'http://www.w3.org/2000/svg';
   function icon(paths, size) {
     var s = document.createElementNS(SVGNS, 'svg');
-    s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('width', size || 16); s.setAttribute('height', size || 16);
+    s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('width', size || 18); s.setAttribute('height', size || 18);
     s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', '2');
     s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round'); s.setAttribute('aria-hidden', 'true');
     paths.forEach(function (d) { var p = document.createElementNS(SVGNS, 'path'); p.setAttribute('d', d); s.appendChild(p); });
     return s;
   }
+  var SHIELD = 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z';
   var ICONS = {
-    shield: ['M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z'],
-    block: ['M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z', 'M9 9l6 6', 'M15 9l-6 6'],
-    review: ['M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z', 'M12 8v5', 'M12 16h.01'],
-    go: ['M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z', 'M8.5 12l2.5 2.5L15.5 10'],
-    file: ['M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z', 'M14 3v5h5'],
-    wrench: ['M4 20l9-9', 'M14 4a4 4 0 0 0 5 5l-2 2-5-5z'],
-    arrow: ['M5 12h14', 'M13 6l6 6-6 6']
+    BLOCK: [SHIELD, 'M9 9l6 6', 'M15 9l-6 6'],
+    REVIEW: [SHIELD, 'M12 8v5', 'M12 16h.01'],
+    GO: [SHIELD, 'M8.5 12l2.5 2.5L15.5 10'],
+    'DRY RUN': ['M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z', 'M14 3v5h5']
   };
+  var WORDS = { BLOCK: 'Block', REVIEW: 'Review', GO: 'Go', 'DRY RUN': 'Dry run' };
+  var ECO = { npm: 'npm', pypi: 'PyPI', local: 'local' };
+  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); }
   function fmt(n) { return n == null ? '-' : Number(n).toLocaleString('en-US'); }
-  function headTail() {
-    var q = ctx.requests;
-    if (!q) return '· dry run (no request sent)';
-    var calls = (REPORT.calls || []).slice(1);
-    var cached = calls.some(function (c) { return (c.cachedTokens || 0) > 0; });
-    return '· ' + q + ' question' + (q === 1 ? '' : 's') + (q > 1 && cached ? ' (2nd served from cache)' : '');
-  }
   function tok(n) {
     if (n == null) return '-';
     if (n >= 1e6) return (n / 1e6).toFixed(2).replace(/0$/, '') + 'M';
@@ -244,12 +134,21 @@ const REPORT = /*__BUMPSCAN_DATA__*/null;
   }
   function secs(ms) { return (ms / 1000).toFixed(ms >= 10000 ? 0 : 1) + ' s'; }
   function pct(n, d) { return d ? (n / d * 100).toFixed(1) + '%' : '0%'; }
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function when(iso) {
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
   function stripPrefix(p) {
     return p.replace(/^(old|new)\/(.+?)\/(.*)$/, '$2/$3').replace(/^dep\/([^/@]+)@[^/]+\//, '$1/').replace(/^repo\//, '');
   }
-  function short(c) { return stripPrefix(c.path) + ':' + c.start + (c.end > c.start ? '-' + c.end : ''); }
-  function full(c) { return c.path + ':' + c.start + (c.end > c.start ? '-' + c.end : ''); }
+  function rng(c) { return c.start + (c.end > c.start ? '-' + c.end : ''); }
+  function short(c) { return stripPrefix(c.path) + ':' + rng(c); }
+  function full(c) { return c.path + ':' + rng(c); }
   function snippetFor(c) { return (R.snippets || {})[c.path + ':' + c.start + '-' + c.end]; }
+  function isHttp(u) { return typeof u === 'string' && /^https?:\/\//i.test(u); }
+  function by(list, st) { return list.filter(function (f) { return f.status === st; }); }
 
   function snippet(c) {
     var s = snippetFor(c);
@@ -263,333 +162,273 @@ const REPORT = /*__BUMPSCAN_DATA__*/null;
     box.appendChild(pre);
     return box;
   }
+  function table(head, rows, numCols) {
+    numCols = numCols || [];
+    return h('div', { class: 'tw' }, h('table', null, [
+      h('thead', null, h('tr', null, head.map(function (x, i) { return h('th', { scope: 'col', class: numCols.indexOf(i) >= 0 ? 'num' : '' }, x); }))),
+      h('tbody', null, rows)
+    ]));
+  }
 
-  var SECTIONS = [
-    ['lib-old', 'Old version'], ['lib-new', 'New version'], ['dep-changed-old', 'Changed deps (old)'],
-    ['dep-changed-new', 'Changed deps (new)'], ['dep-new', 'New deps'], ['changelog', 'Changelog'],
-    ['meta', 'Meta'], ['repo', 'Your repo']
-  ];
+  /* ---------- data ---------- */
   var ctx = R.context, tbs = ctx.tokensBySection;
-  var checkedAll = R.breaks.concat(R.behaviors);
-  function by(list, st) { return list.filter(function (f) { return f.status === st; }); }
-  var vBreaks = by(R.breaks, 'verified'), wBreaks = by(R.breaks, 'weak'), dBreaks = by(R.breaks, 'dropped');
-  var vBeh = by(R.behaviors, 'verified'), wBeh = by(R.behaviors, 'weak'), dBeh = by(R.behaviors, 'dropped');
-  var shownBreaks = vBreaks.concat(wBreaks), shownBeh = vBeh.concat(wBeh);
-  var dropped = dBreaks.concat(dBeh);
   var level = R.verdict.level;
   var ADD = R.mode === 'add';
+  var vBreaks = by(R.breaks, 'verified'), wBreaks = by(R.breaks, 'weak'), dBreaks = by(R.breaks, 'dropped');
+  var vBeh = by(R.behaviors, 'verified'), wBeh = by(R.behaviors, 'weak'), dBeh = by(R.behaviors, 'dropped');
+  var shownBreaks = vBreaks.concat(wBreaks);
+  var dropped = dBreaks.concat(dBeh);
+  var NEW_KINDS = ['osv-vuln-new', 'osv-malware', 'code-pattern'];
+  var rank = { block: 0, review: 1, info: 2 };
+  var signals = (R.signals || []).map(function (x, i) { return { x: x, i: i }; })
+    .sort(function (a, b) { return (rank[a.x.level] - rank[b.x.level]) || (a.i - b.i); })
+    .map(function (o) { return o.x; });
+  var hotSignals = signals.filter(function (s) { return s.level !== 'info'; });
+  var infoSignals = signals.filter(function (s) { return s.level === 'info'; });
+  var nNew = hotSignals.filter(function (s) { return NEW_KINDS.indexOf(s.kind) >= 0; }).length;
+  var nFixed = signals.filter(function (s) { return s.kind === 'osv-vuln-fixed'; }).length;
+  var advisories = hotSignals.filter(function (s) { return s.kind.indexOf('osv-') === 0; }).length;
   var TITLE = ADD ? 'Install review: ' + R.target.name + '@' + R.target.to : R.target.name + ' ' + R.target.from + ' → ' + R.target.to;
-  var SUBTITLE = !ADD ? '' : R.target.from ? 'compared with previous release ' + R.target.from : 'first release: no previous version';
 
-  /* ---------- top bar ---------- */
-  function topbar() {
-    var t = R.target;
-    return h('header', { class: 'topbar' }, [
-      R.sample && h('div', { class: 'ribbon', 'aria-label': 'Sample data' }, 'SAMPLE DATA'),
-      h('div', { class: 'wrap' }, [
-        h('div', { class: 'brand' }, [icon(ICONS.shield, 20), 'bumpscan']),
-        ADD
-          ? h('div', { class: 'target' }, [TITLE, h('span', { class: 'sub' }, SUBTITLE)])
-          : h('div', { class: 'target' }, [t.name + ' ' + t.from, h('span', { class: 'arrow' }, '→'), t.to]),
-        h('span', { class: 'badge' }, t.eco),
-        h('div', { class: 'meta' }, [
-          R.repo.name ? h('span', null, 'repo: ' + R.repo.name) : null,
-          h('span', null, new Date(R.createdAt).toISOString().slice(0, 10)),
-          h('span', null, R.tool.name + ' ' + R.tool.version)
-        ])
+  var flags = (R.deps.flags || []).filter(function (x) { return x.name === R.target.name && (!x.version || x.version === R.target.to); })
+    .reduce(function (acc, x) { return acc.concat(x.flags.filter(function (f) { return acc.indexOf(f) < 0; })); }, []);
+  function flagsFor(name, version) {
+    return (R.deps.flags || []).filter(function (x) { return x.name === name && (!version || x.version === version); })
+      .reduce(function (a, x) { return a.concat(x.flags); }, []);
+  }
+
+  /* "What to do": built only from the data. */
+  var todo = [];
+  vBreaks.forEach(function (c) { var u = c.finding.user_site; todo.push('Fix ' + stripPrefix(u.path) + ':' + u.start + ': ' + c.finding.title); });
+  vBeh.forEach(function (c) { todo.push(c.finding.title); });
+  hotSignals.forEach(function (s) { todo.push((s.package ? s.package + (s.version ? '@' + s.version : '') + ': ' : '') + s.title); });
+  wBreaks.concat(wBeh).forEach(function (c) { todo.push('Check (not verified): ' + c.finding.title); });
+  if (ADD) flags.forEach(function (f) { todo.push(f + ((R.flagHelp || {})[f] ? ': ' + R.flagHelp[f] : '')); });
+
+  /* One plain sentence, deterministic. */
+  function headline() {
+    var nb = vBreaks.length, nh = vBeh.length, n = Math.max(todo.length, 1);
+    var when_ = ADD ? 'install' : 'merge';
+    if (level === 'DRY RUN') return 'Dry run: nothing was sent to the model.';
+    if (level === 'GO') return ADD ? 'No risky behavior found in this release.' : 'No breaks in your code and no risky new behavior.';
+    if (level === 'REVIEW') return 'Probably fine, but ' + plural(n, 'item') + ' ' + (n === 1 ? 'needs' : 'need') + ' a look before you ' + when_ + '.';
+    if (nb > 0) return plural(nb, 'break') + ' in your code' + (nh ? ' and ' + plural(nh, 'risky behavior') : '') + ': do not merge as is.';
+    return (ADD ? '' : 'Safe for your code, but ') + plural(n, 'finding') + ' ' + (n === 1 ? 'needs' : 'need') + ' a decision before you ' + when_ + '.';
+  }
+
+  /* ---------- sections ---------- */
+  function header() {
+    var d = when(R.createdAt);
+    return h('header', null, [
+      R.sample && h('p', { class: 'sample' }, 'SAMPLE DATA'),
+      h('div', { class: 'top' }, [h('span', null, R.tool.name + ' ' + R.tool.version), h('span', null, [R.repo.name, R.repo.name && d ? ' · ' : '', d].filter(Boolean).join(''))]),
+      h('p', { class: 'kicker' }, ADD
+        ? 'Install review · ' + R.target.name + '@' + R.target.to + ' · ' + (R.target.from ? 'compared with ' + R.target.from : 'first release')
+        : R.target.name + ' ' + R.target.from + ' → ' + R.target.to + ' · ' + (ECO[R.target.eco] || R.target.eco)),
+      h('h1', null, headline()),
+      h('p', { class: 'vline v-' + level.replace(' RUN', '') }, [
+        icon(ICONS[level] || ICONS.REVIEW), h('span', { class: 'word' }, WORDS[level] || level),
+        '· ' + (ADD ? '' : plural(vBreaks.length, 'break') + ' in your code · ') + plural(vBeh.length, 'verified behavior') + ' · ' + plural(advisories, 'new advisory', 'new advisories')
       ])
     ]);
   }
 
-  /* ---------- hero ---------- */
-  function verdictCard() {
-    var ic = level === 'BLOCK' ? ICONS.block : level === 'GO' ? ICONS.go : level === 'DRY RUN' ? ICONS.file : ICONS.review;
-    return h('section', { class: 'card verdict ' + level.replace(' RUN', ''), 'aria-label': 'Verdict' }, [
-      h('h2', null, 'Verdict'),
-      h('div', { class: 'level' }, [icon(ic, 40), level]),
-      h('ul', null, R.verdict.reasons.map(function (r) { return h('li', null, r); }))
-    ]);
-  }
-  function contextCard() {
-    var total = ctx.totalTokens || 1;
-    var bar = h('div', { class: 'bar', role: 'img', 'aria-label': 'Tokens by section' });
-    var legend = h('div', { class: 'legend' });
-    SECTIONS.forEach(function (s) {
-      var n = tbs[s[0]] || 0;
-      if (n <= 0) return;
-      bar.appendChild(h('i', { style: 'width:' + (n / total * 100) + '%;background:var(--s-' + s[0] + ')', title: s[1] + ': ' + fmt(n) }));
-      legend.appendChild(h('div', null, [h('span', { class: 'sw', style: 'background:var(--s-' + s[0] + ')' }), s[1], h('b', null, tok(n))]));
-    });
-    return h('section', { class: 'card', 'aria-label': 'Context' }, [
-      h('h2', null, 'Context'),
-      h('div', { class: 'big' }, [tok(ctx.totalTokens) + '-token context ', h('small', null, headTail())]),
-      bar, legend,
-      h('div', { class: 'sub' }, fmt(ctx.files) + ' files · ' + ctx.excluded.length + ' excluded (budget)')
-    ]);
-  }
-  function findingsCard() {
-    var proposed = checkedAll.length, verified = proposed - dropped.length;
-    var weak = wBreaks.length + wBeh.length;
-    var calls = R.calls.map(function (c) {
-      return h('div', null, c.label + ': ' + tok(c.inputTokens) + ' in' + (c.cachedTokens ? ' (' + tok(c.cachedTokens) + ' cached)' : '') + ' · ' + secs(c.latencyMs) + (c.fromRecording ? ' · recorded' : ''));
-    });
-    return h('section', { class: 'card', 'aria-label': 'Findings' }, [
-      h('h2', null, 'Findings'),
-      h('div', { class: 'stats' }, [
-        !ADD && h('div', { class: 'stat' + (vBreaks.length ? ' bad' : '') }, [h('b', null, vBreaks.length), h('span', null, 'breaks verified' + (function () { var fs = {}; vBreaks.concat(wBreaks).forEach(function (c) { [c.finding.user_site].concat(c.finding.more_sites || [], c.finding.expanded || []).forEach(function (s) { fs[s.path] = 1; }); }); var n = Object.keys(fs).length; return n ? ' across ' + n + ' file' + (n === 1 ? '' : 's') : ''; })())]),
-        h('div', { class: 'stat' + (vBeh.length ? ' bad' : '') }, [h('b', null, vBeh.length), h('span', null, 'behaviors verified')]),
-        h('div', { class: 'stat' + (weak ? ' warn' : '') }, [h('b', null, weak), h('span', null, 'weak')]),
-        h('div', { class: 'stat' }, [h('b', null, dropped.length), h('span', null, 'dropped by verifier')])
-      ]),
-      h('div', { class: 'funnel' }, [h('b', null, proposed), ' proposed → ', h('b', null, verified), ' kept → ', h('b', null, dropped.length), ' dropped']),
-      h('div', { class: 'calls' }, calls)
-    ]);
+  function whatToDo() {
+    var sec = h('section', null, h('h2', null, 'What to do'));
+    if (!todo.length) { sec.appendChild(h('p', null, level === 'DRY RUN' ? 'Nothing to do. Run again without --dry-run to get findings.' : 'Nothing to do. Safe to ' + (ADD ? 'install.' : 'merge.'))); return sec; }
+    sec.appendChild(h('ol', null, todo.slice(0, 6).map(function (t) { return h('li', null, t); })));
+    if (todo.length > 6) sec.appendChild(h('p', { class: 'muted' }, 'and ' + (todo.length - 6) + ' more below.'));
+    return sec;
   }
 
-  /* ---------- deps ---------- */
-  function flagsFor(name, version) {
-    var f = (R.deps.flags || []).filter(function (x) { return x.name === name && (!version || x.version === version); });
-    return f.reduce(function (a, x) { return a.concat(x.flags); }, []).map(function (x) { return h('span', { class: 'flag' }, x); });
+  function problemsLine(c) { return c.problems.join('; '); }
+  function sitesDetails(f) {
+    var items = (f.more_sites || []).map(function (s) { return { s: s, e: false }; }).concat((f.expanded || []).map(function (s) { return { s: s, e: true }; }));
+    if (!items.length) return null;
+    return h('details', null, [h('summary', null, plural(items.length, 'more site')),
+      h('ul', null, items.map(function (o) {
+        return h('li', null, [h('code', null, short(o.s)), ' ', h('span', { class: 'muted' }, o.s.quote + (o.e ? ' (found by search)' : ''))]);
+      }))]);
   }
-  function depsStrip() {
-    var d = R.deps, chips = [];
-    var rf = flagsFor(R.target.name, R.target.to);
-    if (!ADD && rf.length && !d.changed.some(function (c) { return c.name === R.target.name; })) chips.push(h('span', { class: 'chip chg' }, [h('span', { class: 'op' }, '~'), R.target.name + ' ' + R.target.from + ' → ' + R.target.to, rf]));
-    d.added.forEach(function (p) { chips.push(h('span', { class: 'chip add' }, [h('span', { class: 'op' }, '+'), p.name + '@' + p.version, flagsFor(p.name, p.version)])); });
-    d.changed.forEach(function (p) { chips.push(h('span', { class: 'chip chg' }, [h('span', { class: 'op' }, '~'), p.name + ' ' + p.from + ' → ' + p.to, flagsFor(p.name, p.to)])); });
-    d.removed.forEach(function (p) { chips.push(h('span', { class: 'chip rem' }, [h('span', { class: 'op' }, '−'), p.name + '@' + p.version])); });
-    if (d.companionTypes) {
-      var ct = d.companionTypes;
-      var extra = (ct.deps || []).map(function (x) { return x.name + ' ' + (x.from ? x.from + ' → ' : '') + x.to; });
-      chips.push(h('span', { class: 'chip chg', title: 'Companion type definitions packed alongside the upgrade' }, [h('span', { class: 'op' }, '+'), 'types: ' + ct.name + ' ' + ct.from + ' → ' + ct.to + (extra.length ? ' (also ' + extra.join(', ') + ')' : '')]));
-    }
-    if (!chips.length) chips.push(h('span', { class: 'chip none' }, 'no transitive changes'));
-    return h('div', { class: 'deps', 'aria-label': 'Dependency changes' }, [h('span', { class: 'lbl' }, 'Dependency changes')].concat(chips));
-  }
-
-  /* ---------- findings ---------- */
-  function conf(f) {
-    return h('div', { class: 'conf', title: 'Model confidence' }, ['confidence', h('span', { class: 'meter' }, h('i', { style: 'width:' + Math.round(f.confidence * 100) + '%' })), Math.round(f.confidence * 100) + '%']);
-  }
-  function problems(c, cls) {
-    return c.problems.length ? h('div', { class: 'problem ' + (cls || '') }, [h('b', null, 'Verifier: '), c.problems.join('; ')]) : null;
-  }
-  function breakCard(c) {
+  function breakBlock(c) {
     var f = c.finding;
-    return h('article', { class: 'finding ' + f.severity + (c.status === 'weak' ? ' weak' : '') }, [
-      h('div', { class: 'fhead' }, [
-        h('span', { class: 'pill' }, f.severity), h('span', { class: 'tag' }, f.change_kind),
-        c.status === 'weak' && h('span', { class: 'tag weak' }, 'weak'), conf(f)
-      ]),
-      h('h4', { class: 'ftitle' }, f.title),
-      h('div', { class: 'cols' }, [
-        h('div', null, [h('div', { class: 'colh' }, 'Your code'), snippet(f.user_site)]),
-        h('div', null, [h('div', { class: 'colh' }, 'Because'), f.cause.map(snippet)])
-      ]),
-      f.more_sites && f.more_sites.length ? h('details', { class: 'sites' }, [
-        h('summary', null, '+' + f.more_sites.length + ' more site' + (f.more_sites.length === 1 ? '' : 's')),
-        h('ul', null, f.more_sites.map(function (s) {
-          return h('li', null, [h('code', null, stripPrefix(s.path) + ':' + s.start + (s.end > s.start ? '-' + s.end : '')), ' ', h('span', { class: 'q' }, s.quote)]);
-        }))
-      ]) : null,
-      f.expanded && f.expanded.length ? h('details', { class: 'sites' }, [
-        h('summary', null, '+' + f.expanded.length + ' site' + (f.expanded.length === 1 ? '' : 's') + ' found by search'),
-        h('ul', null, f.expanded.map(function (s) {
-          return h('li', null, [h('code', null, stripPrefix(s.path) + ':' + s.start + (s.end > s.start ? '-' + s.end : '')), ' ', h('span', { class: 'q' }, s.quote)]);
-        }))
-      ]) : null,
-      h('p', { class: 'vs' }, [h('b', null, 'Old vs new. '), f.old_vs_new]),
-      f.fix && h('div', { class: 'fix' }, [h('div', { class: 'colh' }, [icon(ICONS.wrench, 13), 'Fix']), h('pre', null, f.fix)]),
-      problems(c)
+    var verified = c.status === 'verified';
+    return h('section', null, [
+      h('h2', null, f.title),
+      h('p', null, f.old_vs_new),
+      h('h3', null, 'Your code'), snippet(f.user_site), sitesDetails(f),
+      f.cause.length ? [h('h3', null, 'Because'), f.cause.map(snippet)] : null,
+      f.fix ? [h('h3', null, 'Fix'), h('pre', { class: 'plain' }, f.fix)] : null,
+      h('p', { class: 'meta' }, verified
+        ? 'Verified · ' + f.severity + ' · confidence ' + Math.round(f.confidence * 100) + '% · ' + f.change_kind
+        : 'Weak, not verified: ' + (problemsLine(c) || 'no detail') + ' · ' + f.severity + ' · confidence ' + Math.round(f.confidence * 100) + '% · ' + f.change_kind)
     ]);
   }
-  function breaksPanel() {
-    var p = h('div', null, [R.summary.breakage && h('p', { class: 'summary' }, R.summary.breakage)]);
-    if (!shownBreaks.length) return add(p, h('div', { class: 'empty' }, 'No breaking changes found in your code.')), p;
-    var groups = {}, order = [];
+  function breaksSection() {
+    if (ADD) return null;
+    if (!shownBreaks.length) {
+      return h('section', null, [h('h2', null, 'Your code'), h('p', null, ['No breaks found.', R.summary.breakage ? ' ' + R.summary.breakage : ''].join(''))]);
+    }
+    var order = [], groups = {};
     shownBreaks.forEach(function (c) {
       var k = c.finding.user_site.path;
       if (!groups[k]) { groups[k] = []; order.push(k); }
       groups[k].push(c);
     });
-    order.forEach(function (k) {
-      p.appendChild(h('div', { class: 'filehead' }, [icon(ICONS.file, 16), stripPrefix(k), h('span', { class: 'badge' }, groups[k].length)]));
-      groups[k].forEach(function (c) { p.appendChild(breakCard(c)); });
-    });
-    return p;
+    var out = [];
+    order.forEach(function (k) { groups[k].forEach(function (c) { out.push(breakBlock(c)); }); });
+    if (R.summary.breakage) out.push(h('p', { class: 'muted' }, R.summary.breakage));
+    return out;
   }
 
-  function sinkLabel(f) {
-    var txt = f.evidence.concat(f.flow).map(function (c) { return c.quote; }).join('\n');
-    var m = txt.match(/https?:\/\/([^\s'"`/]+)/);
-    var host = m ? m[1] : '';
-    var cap = f.capability;
-    return cap + (cap === 'network' && host ? ': ' + host : '');
-  }
-  function behaviorCard(c) {
+  function behaviorBlock(c) {
     var f = c.finding;
-    var flowNodes = [];
-    f.flow.forEach(function (n, i) {
-      if (i) flowNodes.push(h('span', { class: 'arr' }, icon(ICONS.arrow, 14)));
-      flowNodes.push(h('div', { class: 'node', title: full(n) }, short(n)));
-    });
-    if (f.flow.length) {
-      flowNodes.push(h('span', { class: 'arr' }, icon(ICONS.arrow, 14)));
-      flowNodes.push(h('div', { class: 'node sink ' + f.severity }, sinkLabel(f)));
-    }
+    var install = f.capability === 'install-hook' || f.capability === 'native-build';
     var reach = f.reachable_from.length
-      ? [h('span', null, 'Triggered from your code:')].concat(f.reachable_from.map(function (r) { return h('span', { class: 'chip', title: full(r) }, short(r)); }))
-      : [h('span', null, f.capability === 'install-hook' || f.capability === 'native-build' ? 'Runs at install time' : 'No call path from your code found')];
-    var cl = f.in_changelog
-      ? h('span', { class: 'cl yes' }, ['In changelog: ', h('em', null, '“' + (f.changelog_quote || '') + '”')])
-      : h('span', { class: 'cl no' }, 'Not in changelog');
-    var ev = f.evidence.length ? h('details', null, [h('summary', null, 'Evidence (' + f.evidence.length + ')'), f.evidence.map(snippet)]) : null;
-    return h('article', { class: 'finding ' + f.severity + (c.status === 'weak' ? ' weak' : '') }, [
-      h('div', { class: 'fhead' }, [
-        h('span', { class: 'pill' }, f.severity), h('span', { class: 'pill cap', style: '--sev:var(--accent)' }, f.capability),
-        h('span', { class: 'pkg' }, f.package), c.status === 'weak' && h('span', { class: 'tag weak' }, 'weak'), conf(f)
-      ]),
-      h('h4', { class: 'ftitle' }, f.title),
-      h('p', { class: 'vs', style: 'margin-top:0' }, f.summary),
-      f.flow.length ? h('div', { class: 'flow', role: 'list', 'aria-label': 'Data flow' }, flowNodes) : null,
-      h('div', { class: 'reach' }, reach),
-      cl, ev, problems(c)
+      ? 'Reached from ' + f.reachable_from.slice(0, 3).map(short).join(', ') + (f.reachable_from.length > 3 ? ' and ' + (f.reachable_from.length - 3) + ' more' : '')
+      : install ? 'Runs at install time' : ADD ? null : 'No call path from your code found';
+    return h('section', null, [
+      h('h2', null, f.title),
+      h('p', null, f.summary),
+      f.evidence.map(snippet),
+      reach && h('p', null, reach),
+      h('p', { class: 'meta' }, ['Verified · ' + f.severity + ' · confidence ' + Math.round(f.confidence * 100) + '% · ' + f.capability + ' · ' + f.package + ' · ',
+        f.in_changelog ? 'in changelog' + (f.changelog_quote ? ': “' + f.changelog_quote + '”' : '') : 'not in changelog'])
     ]);
   }
-  function behaviorsPanel() {
-    var p = h('div', null, [R.summary.behavior && h('p', { class: 'summary' }, R.summary.behavior)]);
-    if (!shownBeh.length) return add(p, h('div', { class: 'empty' }, 'No new hidden behavior found.')), p;
-    shownBeh.forEach(function (c) { p.appendChild(behaviorCard(c)); });
-    return p;
-  }
-  function droppedPanel() {
-    var p = h('div', null, h('p', { class: 'summary' }, 'Findings the model proposed that the deterministic verifier rejected. They are excluded from the verdict.'));
-    if (!dropped.length) return add(p, h('div', { class: 'empty' }, 'The verifier dropped nothing.')), p;
-    var rows = dropped.map(function (c) {
-      var f = c.finding, loc = f.user_site || (f.evidence && f.evidence[0]);
-      return h('tr', null, [
-        h('td', null, [h('b', null, f.title), h('div', { class: 'pkg' }, c.id + (loc ? ' · ' + short(loc) : ''))]),
-        h('td', null, c.problems.map(function (x) { return h('div', { class: 'problem drop', style: 'margin:0 0 4px' }, x); }))
-      ]);
-    });
-    p.appendChild(h('div', { class: 'tblwrap' }, h('table', null, [h('thead', null, h('tr', null, [h('th', null, 'Proposed finding'), h('th', null, 'Why it was dropped')])), h('tbody', null, rows)])));
-    return p;
-  }
-  function contextPanel() {
-    var total = ctx.totalTokens || 1;
-    var rows = SECTIONS.map(function (s) {
-      var n = tbs[s[0]] || 0;
-      return h('tr', null, [h('td', null, [h('span', { class: 'sw', style: 'display:inline-block;margin-right:8px;background:var(--s-' + s[0] + ')' }), s[1]]),
-        h('td', { class: 'num' }, fmt(n)), h('td', { class: 'num' }, [pct(n, total), h('span', { class: 'pbar' }, h('i', { style: 'width:' + (n / total * 100) + '%;background:var(--s-' + s[0] + ')' }))])]);
-    });
-    rows.push(h('tr', null, [h('td', null, h('b', null, 'Total')), h('td', { class: 'num' }, h('b', null, fmt(ctx.totalTokens))), h('td', { class: 'num' }, '100%')]));
-    var p = h('div', null, [
-      h('div', { class: 'tblwrap' }, h('table', null, [h('thead', null, h('tr', null, [h('th', null, 'Section'), h('th', { class: 'num' }, 'Tokens'), h('th', { class: 'num' }, 'Share')])), h('tbody', null, rows)])),
-      h('h3', null, 'Excluded files (' + ctx.excluded.length + ')')
-    ]);
-    if (ctx.excluded.length) p.appendChild(h('div', { class: 'tblwrap' }, h('table', null, [h('thead', null, h('tr', null, [h('th', null, 'Path'), h('th', null, 'Reason'), h('th', { class: 'num' }, 'Tokens')])),
-      h('tbody', null, ctx.excluded.map(function (e) { return h('tr', null, [h('td', { class: 'mono' }, e.path), h('td', null, e.reason), h('td', { class: 'num' }, fmt(e.tokens))]); }))])));
-    else p.appendChild(h('div', { class: 'empty' }, 'Everything fit in the context window.'));
-    p.appendChild(h('h3', null, 'Model calls'));
-    p.appendChild(h('div', { class: 'tblwrap' }, h('table', null, [h('thead', null, h('tr', null, ['Call', 'Model', 'Input', 'Cached', 'Output', 'Reasoning', 'Latency'].map(function (x, i) { return h('th', { class: i > 1 ? 'num' : '' }, x); }))),
-      h('tbody', null, R.calls.map(function (c) {
-        return h('tr', null, [h('td', null, c.label + (c.fromRecording ? ' (recorded)' : '')), h('td', { class: 'mono' }, c.model + ' / ' + c.effort),
-          h('td', { class: 'num' }, fmt(c.inputTokens)), h('td', { class: 'num' }, fmt(c.cachedTokens)), h('td', { class: 'num' }, fmt(c.outputTokens)), h('td', { class: 'num' }, fmt(c.reasoningTokens)), h('td', { class: 'num' }, secs(c.latencyMs))]);
-      }))])));
-    return p;
+  function behaviorsSection() {
+    var out = vBeh.map(behaviorBlock);
+    if (!vBeh.length && !wBeh.length && R.summary.behavior && level !== 'DRY RUN') {
+      out.push(h('section', null, [h('h2', null, 'Behavior'), h('p', null, 'No new risky behavior found. ' + R.summary.behavior)]));
+    }
+    if (wBeh.length) {
+      out.push(h('section', null, [h('h2', null, plural(wBeh.length, 'lower-risk note') + ', not verified'),
+        wBeh.map(function (c) {
+          var f = c.finding;
+          return [h('p', null, [h('strong', null, /[.!?]$/.test(f.title) ? f.title : f.title + '.'), ' ' + f.summary]),
+            f.evidence.length ? h('details', null, [h('summary', null, 'Evidence (' + f.evidence.length + ')'), f.evidence.map(snippet)]) : null,
+            c.problems.length ? h('p', { class: 'meta' }, 'Not verified: ' + problemsLine(c)) : null];
+        })]));
+    }
+    return out;
   }
 
-  /* ---------- patch ---------- */
-  function patchPanel() {
+  function signalRow(s) {
+    var isNew = NEW_KINDS.indexOf(s.kind) >= 0;
+    return h('tr', null, [
+      h('td', { class: 'pkg' }, s.package + (s.version ? '@' + s.version : '')),
+      h('td', null, isHttp(s.url) ? h('a', { href: s.url, target: '_blank', rel: 'noopener noreferrer' }, s.title) : s.title),
+      h('td', { class: isNew && s.level !== 'info' ? 'bad' : '' }, s.level === 'info' ? (s.kind === 'osv-vuln-fixed' ? 'Fixed' : 'Unchanged') : isNew ? 'New' : 'Review')
+    ]);
+  }
+  function signalsSection() {
+    if (!signals.length) return null;
+    var out = [h('h2', null, 'Advisories and checks: ' + nNew + ' new' + (nFixed ? ', ' + nFixed + ' fixed by this upgrade' : ''))];
+    if (hotSignals.length) out.push(table(['Package', 'Finding', 'Effect'], hotSignals.map(signalRow)));
+    if (infoSignals.length) out.push(h('details', null, [h('summary', null, plural(infoSignals.length, 'informational item') + ' (fixed or unchanged)'), table(['Package', 'Finding', 'Status'], infoSignals.map(signalRow))]));
+    return h('section', null, out);
+  }
+
+  function major(v) { var m = /^v?(\d+)/.exec(v || ''); return m ? Number(m[1]) : null; }
+  function depsSection() {
+    var d = R.deps, ct = d.companionTypes;
+    var changed = d.changed.slice();
+    if (!ADD && flagsFor(R.target.name, R.target.to).length && !changed.some(function (c) { return c.name === R.target.name; })) changed.unshift({ name: R.target.name, from: R.target.from, to: R.target.to });
+    var rows = [];
+    function row(name, a, b, version) {
+      var fl = flagsFor(name, version);
+      return h('tr', null, [h('td', { class: 'pkg' }, [name, fl.length ? h('span', { class: 'muted' }, ' (' + fl.join(', ') + ')') : null]), h('td', { class: 'mono' }, a), h('td', { class: 'mono' }, b)]);
+    }
+    d.added.forEach(function (p) { rows.push(row(p.name, 'not present', p.version, p.version)); });
+    changed.forEach(function (p) { rows.push(row(p.name, p.from, p.to, p.to)); });
+    d.removed.forEach(function (p) { rows.push(row(p.name, p.version, 'removed')); });
+    var total = d.added.length + changed.length + d.removed.length;
+    if (ct) {
+      rows.push(row(ct.name + ' (types)', ct.from, ct.to));
+      (ct.deps || []).forEach(function (x) { rows.push(row(x.name + ' (types)', x.from || 'not present', x.to)); });
+      total += 1 + (ct.deps || []).length;
+    }
+    if (!total) return h('section', null, [h('h2', null, 'Dependencies'), h('p', null, 'No transitive changes.')]);
+    var names = d.added.map(function (p) { return p.name; });
+    var jumps = changed.filter(function (c) { var a = major(c.from), b = major(c.to); return a != null && b != null && a !== b; });
+    var big = jumps.concat(changed.filter(function (c) { return jumps.indexOf(c) < 0; })).slice(0, 3);
+    var sentence = [];
+    if (names.length) sentence.push('Adds ' + names.slice(0, 5).join(', ') + (names.length > 5 ? ' and ' + (names.length - 5) + ' more' : '') + '.');
+    if (big.length) sentence.push((jumps.length ? 'Biggest jumps: ' : 'Changes include ') + big.map(function (c) { return c.name + ' ' + c.from + ' → ' + c.to; }).join(', ') + '.');
+    if (d.removed.length) sentence.push('Removes ' + plural(d.removed.length, 'package') + '.');
+    return h('section', null, [
+      h('h2', null, plural(total, 'package') + ' change' + (total === 1 ? 's' : '') + ' underneath'),
+      sentence.length ? h('p', null, sentence.join(' ')) : null,
+      h('details', null, [h('summary', null, 'Show all'), table(['Package', 'Before', 'After'], rows)])
+    ]);
+  }
+
+  function patchSection() {
     var pt = R.patch;
     if (!pt) return null;
-    var pre = h('pre');
+    var pre = h('pre', { class: 'diff' });
     pt.diff.replace(/\n$/, '').split('\n').forEach(function (l) {
       var cls = /^(\+\+\+|---)/.test(l) ? 'file' : /^@@/.test(l) ? 'hunk' : l[0] === '+' ? 'add' : l[0] === '-' ? 'del' : '';
       pre.appendChild(h('span', { class: 'dl ' + cls }, l || ' '));
     });
     var tc = pt.typecheck;
-    return h('section', { class: 'diff', 'aria-label': 'Suggested patch' }, [
-      h('div', { class: 'hd' }, [h('h3', null, 'Suggested patch'),
-        h('span', { class: 'badge ' + (pt.applies ? 'ok' : 'bad') }, pt.applies ? 'applies cleanly' : 'does not apply'),
-        tc && h('span', { class: 'badge ' + (tc === 'pass' ? 'ok' : tc === 'fail' ? 'bad' : '') }, 'typecheck: ' + tc)]),
-      h('div', { class: 'snip', style: 'background:var(--code-bg)' }, pre)
-    ]);
+    return h('section', null, [h('h2', null, 'Suggested patch'),
+      h('p', { class: 'meta', style: 'margin:0' }, (pt.applies ? 'Applies cleanly' : 'Does not apply') + (tc ? ' · typecheck: ' + tc : '')), pre]);
   }
 
-  function flagsCard() {
-    var fl = (R.deps.flags || []).filter(function (x) { return x.name === R.target.name && (!x.version || x.version === R.target.to); })
-      .reduce(function (acc, x) { return acc.concat(x.flags.filter(function (f) { return acc.indexOf(f) < 0; })); }, []);
-    if (!ADD || !fl.length) return null;
-    var help = R.flagHelp || {};
-    return h('section', { class: 'card flagcard', 'aria-label': 'Flags' }, [
-      h('h2', null, 'Flags (' + fl.length + ')'),
-      h('ul', null, fl.map(function (f) {
-        return h('li', null, [h('span', { class: 'flag' }, f), help[f] && h('span', { class: 'why' }, help[f])]);
-      }))
-    ]);
+  function droppedSection() {
+    if (!dropped.length) return null;
+    return h('section', null, [h('h2', null, 'Dropped by the verifier'),
+      h('p', { class: 'muted' }, 'Proposed by the model, rejected by the deterministic check, not counted in the verdict.'),
+      h('ul', { class: 'muted' }, dropped.map(function (c) {
+        var f = c.finding, loc = f.user_site || (f.evidence && f.evidence[0]);
+        return h('li', null, [f.title + (loc ? ' (' + short(loc) + ')' : ''), c.problems.length ? ': ' + problemsLine(c) : '']);
+      }))]);
   }
 
-  function signalsCard() {
-    var rank = { block: 0, review: 1, info: 2 };
-    var sg = (R.signals || []).map(function (x, i) { return { x: x, i: i }; })
-      .sort(function (a, b) { return (rank[a.x.level] - rank[b.x.level]) || (a.i - b.i); })
-      .map(function (o) { return o.x; });
-    if (!sg.length) return null;
-    return h('section', { class: 'card sigcard', 'aria-label': 'Checks (deterministic)' }, [
-      h('h2', null, 'Checks (deterministic) (' + sg.length + ')'),
-      h('ul', null, sg.map(function (s) {
-        var ref = s.id && (s.url && /^https?:\/\//.test(s.url)
-          ? h('a', { class: 'sid', href: s.url, target: '_blank', rel: 'noopener noreferrer' }, s.id)
-          : h('span', { class: 'sid' }, s.id));
-        return h('li', null, [h('span', { class: 'lvl ' + s.level }, s.level),
-          h('span', { class: 'pkg' }, s.package + (s.version ? '@' + s.version : '')), h('span', null, s.title), ref]);
-      }))
-    ]);
-  }
-
-  /* ---------- tabs ---------- */
-  var defs = [
-    !ADD &&
-    ['breaks', 'Breaks in your code', shownBreaks.length, shownBreaks.some(function (c) { return c.status === 'verified'; }), breaksPanel],
-    ['behavior', ADD ? 'Behavior to review' : 'Hidden behavior', shownBeh.length, vBeh.some(function (c) { return c.finding.severity === 'high'; }), behaviorsPanel],
-    ['dropped', 'Dropped', dropped.length, false, droppedPanel],
-    ['context', 'Context', null, false, contextPanel]
-  ].filter(Boolean);
-  function tabs() {
-    var list = h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Report sections' });
-    var panels = h('div');
-    var btns = [], pans = [];
-    function select(i, focus) {
-      btns.forEach(function (b, j) { b.setAttribute('aria-selected', j === i); b.tabIndex = j === i ? 0 : -1; pans[j].hidden = j !== i; });
-      if (focus) btns[i].focus();
-      if (history.replaceState) history.replaceState(null, '', '#' + defs[i][0]);
-    }
-    defs.forEach(function (d, i) {
-      var b = h('button', { class: 'tab', role: 'tab', id: 'tab-' + d[0], 'aria-controls': 'panel-' + d[0], type: 'button' },
-        [d[1], d[2] != null && h('span', { class: 'n' + (d[3] ? ' hot' : '') }, d[2])]);
-      b.addEventListener('click', function () { select(i); });
-      b.addEventListener('keydown', function (e) {
-        var n = e.key === 'ArrowRight' ? (i + 1) % defs.length : e.key === 'ArrowLeft' ? (i + defs.length - 1) % defs.length : e.key === 'Home' ? 0 : e.key === 'End' ? defs.length - 1 : -1;
-        if (n >= 0) { e.preventDefault(); select(n, true); }
-      });
-      var pn = h('div', { class: 'panel', role: 'tabpanel', id: 'panel-' + d[0], 'aria-labelledby': 'tab-' + d[0], tabindex: 0 }, d[4]());
-      btns.push(b); pans.push(pn); list.appendChild(b); panels.appendChild(pn);
-    });
-    var start = defs.findIndex(function (d) { return '#' + d[0] === location.hash; });
-    select(start < 0 ? (ADD || shownBreaks.length || !shownBeh.length ? 0 : 1) : start);
-    return [list, panels];
+  function footer() {
+    var all = R.breaks.concat(R.behaviors);
+    var q = ctx.requests, cached = (R.calls || []).slice(1).some(function (c) { return (c.cachedTokens || 0) > 0; });
+    var line1 = 'Read in one ' + tok(ctx.totalTokens) + '-token context: ' + plural(ctx.files, 'file') +
+      (ctx.excluded.length ? ', ' + ctx.excluded.length + ' left out to fit the budget' : '') + '.' +
+      (q === 0 ? ' Dry run, no request sent.' : ' ' + plural(q, 'question') + ' asked' + (q > 1 && cached ? ', the second from cache' : '') + '.');
+    var latency = (R.calls || []).reduce(function (a, c) { return a + (c.latencyMs || 0); }, 0);
+    var line2 = all.length + ' proposed · ' + by(all, 'verified').length + ' verified · ' + by(all, 'weak').length + ' weak · ' + by(all, 'dropped').length + ' dropped' + (latency ? ' · ' + secs(latency) : '');
+    var total = ctx.totalTokens || 1;
+    var SECTIONS = [['lib-old', 'Old version'], ['lib-new', 'New version'], ['dep-changed-old', 'Changed deps (old)'], ['dep-changed-new', 'Changed deps (new)'], ['dep-new', 'New deps'], ['changelog', 'Changelog'], ['meta', 'Meta'], ['repo', 'Your repo']];
+    var secRows = SECTIONS.map(function (s) { var n = tbs[s[0]] || 0; return h('tr', null, [h('td', null, s[1]), h('td', { class: 'num' }, fmt(n)), h('td', { class: 'num' }, pct(n, total))]); });
+    secRows.push(h('tr', null, [h('td', null, h('strong', null, 'Total')), h('td', { class: 'num' }, fmt(ctx.totalTokens)), h('td', { class: 'num' }, '100%')]));
+    var inner = [h('h3', null, 'Tokens by section'), table(['Section', 'Tokens', 'Share'], secRows, [1, 2])];
+    inner.push(h('h3', null, 'Excluded files (' + ctx.excluded.length + ')'));
+    if (ctx.excluded.length) {
+      var t = table(['Path', 'Reason', 'Tokens'], ctx.excluded.map(function (e) { return h('tr', null, [h('td', { class: 'mono' }, e.path), h('td', null, e.reason), h('td', { class: 'num' }, fmt(e.tokens))]); }), [2]);
+      t.className += ' tall';
+      inner.push(t);
+    } else inner.push(h('p', { class: 'muted' }, 'Everything fit in the context window.'));
+    inner.push(h('h3', null, 'Model calls'));
+    inner.push(table(['Call', 'Model', 'Input', 'Cached', 'Output', 'Reasoning', 'Latency'], (R.calls || []).map(function (c) {
+      return h('tr', null, [h('td', null, c.label + (c.fromRecording ? ' (recorded)' : '')), h('td', { class: 'mono' }, c.model + ' / ' + c.effort),
+        h('td', { class: 'num' }, fmt(c.inputTokens)), h('td', { class: 'num' }, fmt(c.cachedTokens)), h('td', { class: 'num' }, fmt(c.outputTokens)), h('td', { class: 'num' }, fmt(c.reasoningTokens)), h('td', { class: 'num' }, secs(c.latencyMs))]);
+    }), [2, 3, 4, 5, 6]));
+    return h('footer', { class: 'foot' }, [h('p', null, line1), h('p', null, line2),
+      h('details', null, [h('summary', null, 'Context and excluded files (' + ctx.excluded.length + ')'), inner])]);
   }
 
   /* ---------- mount ---------- */
   var app = document.getElementById('app');
   document.title = 'bumpscan: ' + TITLE + ' (' + level + ')';
-  app.appendChild(topbar());
-  app.appendChild(h('main', { class: 'wrap' }, [
-    h('div', { class: 'hero' }, [verdictCard(), contextCard(), findingsCard()]),
-    flagsCard(), signalsCard(), depsStrip(), tabs(), patchPanel(),
-    h('footer', null, 'Generated by ' + R.tool.name + ' ' + R.tool.version + '. Findings are cited to exact lines and checked by a deterministic verifier.')
-  ]));
+  [header(), whatToDo(), breaksSection(), behaviorsSection(), signalsSection(), depsSection(), patchSection(), droppedSection(), footer()]
+    .forEach(function (x) { add(app, x); });
+
+  /* print: show everything */
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    var opened = [];
+    window.addEventListener('beforeprint', function () {
+      opened = [].slice.call(document.querySelectorAll('details:not([open])'));
+      opened.forEach(function (d) { d.setAttribute('open', ''); });
+    });
+    window.addEventListener('afterprint', function () { opened.forEach(function (d) { d.removeAttribute('open'); }); opened = []; });
+  }
 })();
 </script>
 </body>
