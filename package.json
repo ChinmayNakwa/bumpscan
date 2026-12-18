@@ -1,6 +1,6 @@
 {
   "name": "bumpscan",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "Review a dependency upgrade before you merge it: what breaks in your code, and what new behavior sneaks in underneath. One SubQ Savant request, whole context.",
   "type": "module",
   "bin": {
