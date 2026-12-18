@@ -207,13 +207,18 @@ const REPORT = /*__BUMPSCAN_DATA__*/null;
 
   /* One plain sentence, deterministic. */
   function headline() {
-    var nb = vBreaks.length, nh = vBeh.length, n = Math.max(todo.length, 1);
+    var nb = vBreaks.length, nh = vBeh.length;
+    var nv = nb + nh + hotSignals.length + (ADD ? flags.length : 0);
+    var nw = wBreaks.length + wBeh.length;
     var when_ = ADD ? 'install' : 'merge';
+    var plus = nw ? ', plus ' + plural(nw, 'unverified note') : '';
     if (level === 'DRY RUN') return 'Dry run: nothing was sent to the model.';
     if (level === 'GO') return ADD ? 'No risky behavior found in this release.' : 'No breaks in your code and no risky new behavior.';
-    if (level === 'REVIEW') return 'Probably fine, but ' + plural(n, 'item') + ' ' + (n === 1 ? 'needs' : 'need') + ' a look before you ' + when_ + '.';
+    if (nb === 0 && nv === 0 && nw > 0) return 'Probably safe, but ' + plural(nw, 'unverified note') + ' ' + (nw === 1 ? 'needs' : 'need') + ' a look before you ' + when_ + '.';
+    if (level === 'REVIEW') { var n = Math.max(nv, 1); return 'Probably fine, but ' + plural(n, 'item') + ' ' + (n === 1 ? 'needs' : 'need') + ' a look before you ' + when_ + plus + '.'; }
     if (nb > 0) return plural(nb, 'break') + ' in your code' + (nh ? ' and ' + plural(nh, 'risky behavior') : '') + ': do not merge as is.';
-    return (ADD ? '' : 'Safe for your code, but ') + plural(n, 'finding') + ' ' + (n === 1 ? 'needs' : 'need') + ' a decision before you ' + when_ + '.';
+    var m = Math.max(nv, 1);
+    return (ADD ? '' : 'Safe for your code, but ') + plural(m, 'finding') + ' ' + (m === 1 ? 'needs' : 'need') + ' a decision before you ' + when_ + plus + '.';
   }
 
   /* ---------- sections ---------- */

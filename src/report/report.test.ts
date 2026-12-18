@@ -137,6 +137,25 @@ describe('memo headline', () => {
     const t2 = await headline((r) => { r.breaks = []; r.behaviors = r.behaviors.slice(0, 1); r.signals = []; });
     expect(t2).toContain('Safe for your code, but 1 finding needs a decision before you merge.');
   });
+  const sig = (): any => ({ level: 'review', kind: 'osv-vuln-new', title: 'New advisory', package: 'x', version: '1.0.0', evidence: [] });
+  const weak = (r: Report, n: number) => {
+    r.breaks = [];
+    r.behaviors = r.behaviors.slice(0, 1 + n).map((b, i) => ({ ...b, status: i === 0 ? 'verified' : 'weak' })) as any;
+  };
+  it('counts only verified items, unverified listed separately', async () => {
+    const t = await headline((r) => { weak(r, 2); r.behaviors.push({ ...r.behaviors[0], status: 'weak' } as any); r.behaviors.length = 3; r.signals = [sig()]; r.verdict.level = 'BLOCK'; });
+    expect(t).toContain('Safe for your code, but 2 findings need a decision before you merge, plus 2 unverified notes.');
+  });
+  it('singular forms', async () => {
+    const t = await headline((r) => { weak(r, 1); r.signals = []; r.verdict.level = 'BLOCK'; });
+    expect(t).toContain('Safe for your code, but 1 finding needs a decision before you merge, plus 1 unverified note.');
+  });
+  it('only unverified notes', async () => {
+    const t = await headline((r) => { r.breaks = []; r.behaviors = r.behaviors.slice(0, 2).map((b) => ({ ...b, status: 'weak' })) as any; r.signals = []; r.verdict.level = 'REVIEW'; });
+    expect(t).toContain('Probably safe, but 2 unverified notes need a look before you merge.');
+    const t1 = await headline((r) => { r.breaks = []; r.behaviors = r.behaviors.slice(0, 1).map((b) => ({ ...b, status: 'weak' })) as any; r.signals = []; r.verdict.level = 'BLOCK'; });
+    expect(t1).toContain('Probably safe, but 1 unverified note needs a look before you merge.');
+  });
   it('REVIEW', async () => {
     const t = await headline((r) => { r.verdict.level = 'REVIEW'; r.breaks = []; r.behaviors = r.behaviors.slice(0, 2); r.signals = []; });
     expect(t).toMatch(/Probably fine, but \d+ items? needs? a look before you merge\./);
