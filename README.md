@@ -61,6 +61,13 @@ Start with a dry run. It resolves, downloads and packs the context and prints to
 bumpscan scan express --dry-run
 ```
 
+See which direct dependencies have newer releases. It needs no API key and makes no model call:
+
+```bash
+bumpscan outdated              # prints current, latest, major/minor/patch and a scan command for each
+bumpscan outdated --json
+```
+
 Review an upgrade in the current repo:
 
 ```bash
@@ -127,7 +134,8 @@ Exit codes:
 ```text
 bumpscan scan <spec> [options]
 bumpscan add <pkg>[@version] [options]
-bumpscan render <report.json> [--out DIR]
+bumpscan render <report.json> [--out DIR] [--open]
+bumpscan outdated [--repo DIR] [--eco npm|pypi] [--json]
 bumpscan eval [cases.json] [options]
 bumpscan --version
 ```
@@ -147,6 +155,7 @@ Options for `scan` and `add`:
 | `--dry-run` | Resolve, fetch and pack only. |
 | `--html` / `--no-html` | Write the HTML report. Default on. |
 | `--sarif` | Also write a SARIF file. |
+| `--open` | Open the HTML report in the default browser when done. |
 | `--patch` | Ask for a patch and check it with `git apply --check` in a temp copy. |
 | `--typecheck` | Run `tsc --noEmit` on the patched temp copy. |
 | `--no-breakage`, `--no-behavior` | Skip one of the two questions. |
