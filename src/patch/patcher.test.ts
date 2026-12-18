@@ -68,7 +68,13 @@ describe('makePatch', () => {
     await fs.writeFile(path.join(repo, 'tsconfig.json'), JSON.stringify({ compilerOptions: { strict: true, noEmit: true, target: 'es2022', module: 'esnext', moduleResolution: 'bundler', types: [] }, include: ['*.ts'] }));
     await fs.writeFile(path.join(repo, 'b.ts'), 'export const n: number = 1;\n');
     await fs.mkdir(path.join(repo, 'node_modules', '.bin'), { recursive: true });
-    await fs.symlink(path.resolve('node_modules/.bin/tsc'), path.join(repo, 'node_modules', '.bin', 'tsc'));
+    if (process.platform === 'win32') {
+      // npm's .cmd shims resolve paths relative to their own folder, so write one that points at the real tsc.
+      const real = path.resolve('node_modules/typescript/bin/tsc');
+      await fs.writeFile(path.join(repo, 'node_modules', '.bin', 'tsc.cmd'), `@node "${real}" %*\r\n`);
+    } else {
+      await fs.symlink(path.resolve('node_modules/.bin/tsc'), path.join(repo, 'node_modules', '.bin', 'tsc'));
+    }
     responses = [
       mkDiff('b.ts', 'export const n: number = 1;', "export const n: number = 'one';"),
       mkDiff('b.ts', 'export const n: number = 1;', 'export const n: number = 2;'),
