@@ -340,6 +340,17 @@ Without a key, the pipeline is tested end to end against a mock Savant server (`
 - `src/report`, `src/patch`, `src/action`: outputs, patch check, GitHub Action.
 - `src/eval`: eval runner, baselines, rescoring.
 
+### Releasing
+
+```bash
+npm version X.Y.Z --no-git-tag-version
+# move the Unreleased notes in CHANGELOG.md under "## X.Y.Z - YYYY-MM-DD"
+git commit -am "Release vX.Y.Z."
+git tag vX.Y.Z && git push origin main vX.Y.Z
+```
+
+Pushing the tag runs the Release workflow: it tests on Linux, Windows and macOS, packs the tarball, smoke-tests the packed CLI, and publishes the GitHub release with the matching CHANGELOG section as notes. To rehearse without publishing, use Actions, Release, Run workflow (dry run is on by default); the tarball is attached to the run as an artifact.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

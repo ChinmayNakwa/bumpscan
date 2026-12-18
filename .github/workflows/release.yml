@@ -1,0 +1,132 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Dry run (do not publish a release)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: true
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npx vitest run
+      - run: npm run build
+
+  release:
+    name: Pack, smoke test, publish
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Determine version
+        id: ver
+        run: |
+          PKG=$(node -p "require('./package.json').version")
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+            if [ "$VERSION" != "$PKG" ]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $PKG. Bump package.json, commit, and re-tag."
+              exit 1
+            fi
+          else
+            VERSION="$PKG"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Releasing $VERSION (dry run: $DRY_RUN)"
+
+      - run: npm ci
+      - run: npm run build
+
+      - name: Pack
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          npm pack
+          test -f "bumpscan-$VERSION.tgz"
+
+      - name: Smoke test the packed tarball
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          npm install -g --prefix "$RUNNER_TEMP/bs" "./bumpscan-$VERSION.tgz"
+          BS="$RUNNER_TEMP/bs/bin/bumpscan"
+          OUT_VERSION=$("$BS" --version)
+          if [ "$OUT_VERSION" != "bumpscan $VERSION" ]; then
+            echo "::error::Expected 'bumpscan $VERSION' but got '$OUT_VERSION'"
+            exit 1
+          fi
+          S=fixtures/scenarios/s1-split-exfil
+          "$BS" scan fast-parse@1.4.2..2.0.0 --eco local \
+            --old $S/old/fast-parse --new $S/new/fast-parse --repo $S/app \
+            --dry-run --out "$RUNNER_TEMP/out"
+          test -f "$RUNNER_TEMP/out/index.html"
+
+      - name: Extract release notes
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: node scripts/changelog-section.mjs "$VERSION" > notes.md
+
+      - name: Dry run summary
+        if: env.DRY_RUN == 'true'
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          echo "--- release notes ---"
+          cat notes.md
+          echo "--- would run ---"
+          echo "gh release create v$VERSION bumpscan-$VERSION.tgz --title v$VERSION --notes-file notes.md --verify-tag"
+
+      - name: Upload tarball (dry run)
+        if: env.DRY_RUN == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: bumpscan-${{ steps.ver.outputs.version }}
+          path: |
+            bumpscan-${{ steps.ver.outputs.version }}.tgz
+            notes.md
+
+      - name: Publish GitHub release
+        if: env.DRY_RUN != 'true'
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "::error::A release for v$VERSION already exists; refusing to overwrite it."
+            exit 1
+          fi
+          gh release create "v$VERSION" "bumpscan-$VERSION.tgz" \
+            --title "v$VERSION" --notes-file notes.md --verify-tag

@@ -5,3 +5,6 @@ out/
 .env
 .claude/
 bumpscan-out/
+
+# npm pack output
+*.tgz
