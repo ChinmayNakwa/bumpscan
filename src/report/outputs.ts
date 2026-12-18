@@ -104,9 +104,13 @@ async function readRows(dir: string): Promise<Row[]> {
   return rows.sort((a, b) => b.time - a.time || a.file.localeCompare(b.file));
 }
 
-function when(iso: string): string {
-  const s = stamp(iso);
-  return `${s.slice(0, 10)} ${s.slice(11, 13)}:${s.slice(13, 15)}:${s.slice(15, 17)}`;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** Local time, locale-independent: `19 Dec 2026, 00:31`. Empty for an unparseable date. */
+export function readableDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 const INDEX_CSS = `:root{color-scheme:light dark;--bg:#fff;--ink:#1a1a1a;--muted:#6b6b6b;--line:#e6e6e6;--block:#b3261e;--review:#a15c00;--go:#1f6f43;--dry:#6b6b6b;--serif:"Iowan Old Style","Charter","Source Serif Pro",Georgia,serif;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
@@ -143,7 +147,7 @@ export function renderIndex(rows: Row[], dirName = ''): string {
       const link = html ?? file;
       const href = esc(encodeURI(link).replace(/#/g, '%23').replace(/\?/g, '%3F'));
       const sub = add ? `install review · ${esc(r.target.to)}` : `${esc(r.target.from)} &rarr; ${esc(r.target.to)} · ${esc(ECO[r.target.eco] ?? r.target.eco)}`;
-      const w = time ? esc(when(r.createdAt)) : '?';
+      const w = time ? esc(readableDate(r.createdAt)) : '?';
       return `<tr><td class="v v-${esc(cls)}">${esc(WORD[lvl] ?? lvl)}</td>` +
         `<td><a href="${href}">${esc(r.target.name)}</a><span class="sec">${sub}</span></td>` +
         `<td class="n">${breaks}</td><td class="n${behaviors ? ' hot' : ''}">${behaviors}</td><td class="when">${w}</td></tr>`;

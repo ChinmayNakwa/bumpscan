@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { Report } from '../types.js';
 import { renderHtml } from './html.js';
 import { addSubtitle, reportTitle } from './headline.js';
+import { reportView } from './summary.js';
 import { toSarif } from './sarif.js';
 import { formatTerminal } from './terminal.js';
 
@@ -46,6 +47,13 @@ describe('formatTerminal', () => {
   });
   it('stays within ~100 columns', () => {
     for (const l of out.split('\n')) expect(l.length).toBeLessThanOrEqual(104);
+  });
+  it('opens with the same headline and what-to-do as the HTML', () => {
+    const v = reportView(sample());
+    expect(out).toContain(v.headline);
+    expect(out.indexOf('What to do')).toBeGreaterThan(out.indexOf(v.headline));
+    expect(out.indexOf('What to do')).toBeLessThan(out.indexOf('Dependency changes'));
+    expect(out).toContain('1. ' + v.todo[0].slice(0, 40));
   });
 });
 
@@ -93,7 +101,7 @@ describe('more_sites reporting', () => {
 const addSample = (): Report => JSON.parse(readFileSync('examples/sample-add-report.json', 'utf8'));
 
 /** Runs the report template against a tiny fake DOM and returns the rendered text and document title. */
-async function runTemplate(r: Report): Promise<{ text: string; title: string }> {
+async function runTemplate(r: Report, view?: { headline: string; todo: string[] } | null): Promise<{ text: string; title: string }> {
   class El {
     children: any[] = [];
     nodeType = 1;
@@ -114,51 +122,31 @@ async function runTemplate(r: Report): Promise<{ text: string; title: string }> 
     createElementNS: (_: string, t: string) => new El(t),
     createTextNode: (d: string) => Object.assign(new El('#text', d), { nodeType: 3 }),
   };
-  const html = await renderHtml(r);
+  const html = await renderHtml(r, view);
   const src = html.match(/<script>([\s\S]*)<\/script>/)![1];
   vm.runInNewContext(src, { document: doc, location: { hash: '' }, history: { replaceState() {} }, Date, Math, JSON });
   return { text: root.text.replace(/\s+/g, ' '), title: doc.title };
 }
 
-describe('memo headline', () => {
-  const headline = async (mut: (r: Report) => void) => {
-    const r = sample();
-    mut(r);
-    const t = (await runTemplate(r)).text;
-    return t;
-  };
-  it('GO and DRY RUN', async () => {
-    expect(await headline((r) => { r.verdict.level = 'GO'; r.breaks = []; r.behaviors = []; r.signals = []; })).toContain('No breaks in your code and no risky new behavior.');
-    expect(await headline((r) => { r.verdict.level = 'DRY RUN'; r.breaks = []; r.behaviors = []; })).toContain('Dry run: nothing was sent to the model.');
+describe('memo headline in the template', () => {
+  it('renders the injected view, not its own computation', async () => {
+    const t = (await runTemplate(sample(), { headline: 'INJECTED HEADLINE', todo: ['INJECTED STEP'] })).text;
+    expect(t).toContain('INJECTED HEADLINE');
+    expect(t).toContain('INJECTED STEP');
   });
-  it('BLOCK with breaks and with none', async () => {
-    const t = await headline(() => {});
+  it('falls back to its own computation for old reports without a view', async () => {
+    const t = (await runTemplate(sample(), null)).text;
     expect(t).toMatch(/\d+ breaks? in your code( and \d+ risky behaviors?)?: do not merge as is\./);
-    const t2 = await headline((r) => { r.breaks = []; r.behaviors = r.behaviors.slice(0, 1); r.signals = []; });
-    expect(t2).toContain('Safe for your code, but 1 finding needs a decision before you merge.');
   });
-  const sig = (): any => ({ level: 'review', kind: 'osv-vuln-new', title: 'New advisory', package: 'x', version: '1.0.0', evidence: [] });
-  const weak = (r: Report, n: number) => {
-    r.breaks = [];
-    r.behaviors = r.behaviors.slice(0, 1 + n).map((b, i) => ({ ...b, status: i === 0 ? 'verified' : 'weak' })) as any;
-  };
-  it('counts only verified items, unverified listed separately', async () => {
-    const t = await headline((r) => { weak(r, 2); r.behaviors.push({ ...r.behaviors[0], status: 'weak' } as any); r.behaviors.length = 3; r.signals = [sig()]; r.verdict.level = 'BLOCK'; });
-    expect(t).toContain('Safe for your code, but 2 findings need a decision before you merge, plus 2 unverified notes.');
+  it('renderHtml embeds the view that matches the TS summary', async () => {
+    const r = sample();
+    const m = (await renderHtml(r)).match(/const REPORT = (.*);\n/)!;
+    expect(JSON.parse(m[1]).view).toEqual(reportView(r));
   });
-  it('singular forms', async () => {
-    const t = await headline((r) => { weak(r, 1); r.signals = []; r.verdict.level = 'BLOCK'; });
-    expect(t).toContain('Safe for your code, but 1 finding needs a decision before you merge, plus 1 unverified note.');
-  });
-  it('only unverified notes', async () => {
-    const t = await headline((r) => { r.breaks = []; r.behaviors = r.behaviors.slice(0, 2).map((b) => ({ ...b, status: 'weak' })) as any; r.signals = []; r.verdict.level = 'REVIEW'; });
-    expect(t).toContain('Probably safe, but 2 unverified notes need a look before you merge.');
-    const t1 = await headline((r) => { r.breaks = []; r.behaviors = r.behaviors.slice(0, 1).map((b) => ({ ...b, status: 'weak' })) as any; r.signals = []; r.verdict.level = 'BLOCK'; });
-    expect(t1).toContain('Probably safe, but 1 unverified note needs a look before you merge.');
-  });
-  it('REVIEW', async () => {
-    const t = await headline((r) => { r.verdict.level = 'REVIEW'; r.breaks = []; r.behaviors = r.behaviors.slice(0, 2); r.signals = []; });
-    expect(t).toMatch(/Probably fine, but \d+ items? needs? a look before you merge\./);
+  it('shows the readable header date', async () => {
+    const r = sample();
+    r.createdAt = new Date(2026, 11, 19, 0, 31).toISOString();
+    expect((await runTemplate(r)).text).toContain('19 Dec 2026, 00:31');
   });
 });
 

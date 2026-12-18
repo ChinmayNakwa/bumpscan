@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Report } from '../types.js';
-import { runStem, safeSegment, stamp, writeRunOutputs } from './outputs.js';
+import { readableDate, runStem, safeSegment, stamp, writeRunOutputs } from './outputs.js';
 
 const base = (): Report => JSON.parse(fs.readFileSync('examples/sample-report.json', 'utf8'));
 const mk = (over: Partial<Report> & { name?: string; level?: string } = {}): Report => {
@@ -60,5 +60,13 @@ describe('index.html', () => {
     expect(idx).toContain('2 runs');
     expect(idx).toContain('install review');
     expect(fs.existsSync(path.join(d, 'report.json'))).toBe(true);
+  });
+});
+
+describe('readableDate', () => {
+  it('formats local time with English month names and 24-hour clock', () => {
+    expect(readableDate(new Date(2026, 11, 19, 0, 31, 59).toISOString())).toBe('19 Dec 2026, 00:31');
+    expect(readableDate(new Date(2027, 0, 5, 14, 5).toISOString())).toBe('5 Jan 2027, 14:05');
+    expect(readableDate('nope')).toBe('');
   });
 });

@@ -138,7 +138,8 @@ const REPORT = /*__BUMPSCAN_DATA__*/null;
   function when(iso) {
     var d = new Date(iso);
     if (isNaN(d.getTime())) return '';
-    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+    var mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()];
+    return d.getDate() + ' ' + mon + ' ' + d.getFullYear() + ', ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
   }
   function stripPrefix(p) {
     return p.replace(/^(old|new)\/(.+?)\/(.*)$/, '$2/$3').replace(/^dep\/([^/@]+)@[^/]+\//, '$1/').replace(/^repo\//, '');
@@ -199,14 +200,17 @@ const REPORT = /*__BUMPSCAN_DATA__*/null;
 
   /* "What to do": built only from the data. */
   var todo = [];
+  if (R.view && R.view.todo) todo = R.view.todo.slice(); else {
   vBreaks.forEach(function (c) { var u = c.finding.user_site; todo.push('Fix ' + stripPrefix(u.path) + ':' + u.start + ': ' + c.finding.title); });
   vBeh.forEach(function (c) { todo.push(c.finding.title); });
   hotSignals.forEach(function (s) { todo.push((s.package ? s.package + (s.version ? '@' + s.version : '') + ': ' : '') + s.title); });
   wBreaks.concat(wBeh).forEach(function (c) { todo.push('Check (not verified): ' + c.finding.title); });
   if (ADD) flags.forEach(function (f) { todo.push(f + ((R.flagHelp || {})[f] ? ': ' + R.flagHelp[f] : '')); });
+  }
 
-  /* One plain sentence, deterministic. */
+  /* One plain sentence, deterministic. Fallback for reports without R.view (the CLI injects it from src/report/summary.ts). */
   function headline() {
+    if (R.view && R.view.headline) return R.view.headline;
     var nb = vBreaks.length, nh = vBeh.length;
     var nv = nb + nh + hotSignals.length + (ADD ? flags.length : 0);
     var nw = wBreaks.length + wBeh.length;

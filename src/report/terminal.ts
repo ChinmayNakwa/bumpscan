@@ -2,6 +2,7 @@ import { sortSignals } from '../signals/index.js';
 import { addSubtitle, breaksHeadline, contextHeadline, isAdd, reportTitle } from './headline.js';
 import { explainFlag, targetFlags } from './flags.js';
 import { effectiveLevel } from './verdict.js';
+import { TODO_CAP, nothingToDo, reportView } from './summary.js';
 import pc from 'picocolors';
 import type { BehaviorFinding, BreakFinding, Checked, Citation, Report, SectionKind, Severity } from '../types.js';
 import { SECTION_ORDER } from '../types.js';
@@ -76,12 +77,18 @@ export function formatTerminal(report: Report): string {
   // verdict banner
   const lvl = report.verdict.level;
   const color = lvl === 'BLOCK' ? pc.red : lvl === 'REVIEW' ? pc.yellow : lvl === 'DRY RUN' ? pc.cyan : pc.green;
-  out.push('', color(pc.bold(pc.inverse(` ${lvl} `.padEnd(9)))) + '  ' + wrap(report.verdict.reasons[0] ?? '', 11).trimStart());
-  for (const r of report.verdict.reasons.slice(1)) out.push(wrap(r, 11));
+  // the same headline and "What to do" list the HTML report opens with; the verdict reasons are
+  // the same items, so they are not repeated here (they stay in the .json)
+  const view = reportView(report);
+  out.push('', color(pc.bold(pc.inverse(` ${lvl} `.padEnd(9)))) + '  ' + pc.bold(wrap(view.headline, 11).trimStart()));
   if (lvl === 'DRY RUN') {
     const eff = effectiveLevel(report);
     if (eff === 'BLOCK' || eff === 'REVIEW') out.push(wrap(`Signal-based level: ${eff} (from deterministic checks; no model verdict).`, 11));
   }
+  out.push('', pc.bold('What to do'));
+  if (!view.todo.length) out.push(pc.dim('  ' + nothingToDo(report)));
+  view.todo.slice(0, TODO_CAP).forEach((t, i) => out.push(wrap(t, 5).replace(/^ {5}/, `  ${i + 1}. `)));
+  if (view.todo.length > TODO_CAP) out.push(pc.dim(`  and ${view.todo.length - TODO_CAP} more below.`));
 
   // deterministic flags (add mode: the headline signal for a package nobody has vetted yet)
   const tflags = add ? targetFlags(report) : [];
