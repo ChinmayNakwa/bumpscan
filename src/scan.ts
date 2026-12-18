@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import type {
   BehaviorFinding,
   RawBreakFinding,
@@ -65,7 +66,7 @@ export interface ScanResult {
   ctx: PackedContext;
 }
 
-export const TOOL_VERSION = '0.1.0';
+export const TOOL_VERSION: string = (createRequire(import.meta.url)('../package.json') as { version: string }).version;
 
 async function hasNativeFile(dir: string, depth = 0): Promise<boolean> {
   if (depth > 4) return false;
