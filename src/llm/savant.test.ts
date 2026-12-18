@@ -86,7 +86,7 @@ describe('callSavant', () => {
     const texts = h.body.input[0].content.map((c: any) => c.text);
     expect(texts[0]).toBe('PREFIX');
     expect(texts[1]).toMatch(/^task\n\nRespond with only a JSON object matching this JSON Schema: \{/);
-    expect(await readdir(dir)).toHaveLength(1);
+    expect((await readdir(dir)).filter((f) => f !== '.gitignore')).toHaveLength(1);
   });
 
   it('BUMPSCAN_STRICT=1 sends the strict json_schema and no schema in the prompt', async () => {

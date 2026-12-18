@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { renderHtml } from './html.js';
+import { containsPath, ensureGitignore } from '../util/gitignore.js';
 import { toSarif } from './sarif.js';
 import type { Report } from '../types.js';
 
@@ -52,10 +53,11 @@ export interface WrittenOutputs {
 
 export async function writeRunOutputs(
   report: Report,
-  o: { out: string; html: boolean; sarif?: boolean; patch?: boolean },
+  o: { out: string; html: boolean; sarif?: boolean; patch?: boolean; repoDir?: string },
 ): Promise<WrittenOutputs> {
   const dir = path.resolve(o.out);
   await fs.mkdir(dir, { recursive: true });
+  if (!containsPath(dir, o.repoDir ?? process.cwd())) await ensureGitignore(dir, 'keeps reports out of git');
   const stem = await uniqueStem(dir, runStem(report));
   const w: WrittenOutputs = { stem, json: path.join(dir, `${stem}.json`), index: path.join(dir, 'index.html') };
   await fs.writeFile(w.json, JSON.stringify(report, null, 2));

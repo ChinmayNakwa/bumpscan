@@ -155,11 +155,11 @@ async function cmdScan(argv: string[]): Promise<number> {
     log,
   });
 
-  await writeOutputs(report, { out: values.out!, html: values.html && !values['no-html'], sarif: values.sarif, patch: values.patch });
+  await writeOutputs(report, { out: values.out!, html: values.html && !values['no-html'], sarif: values.sarif, patch: values.patch, repoDir: values.repo });
   return exitFor(report, values['fail-on']);
 }
 
-async function writeOutputs(report: Report, o: { out: string; html: boolean; sarif: boolean; patch?: boolean }): Promise<void> {
+async function writeOutputs(report: Report, o: { out: string; html: boolean; sarif: boolean; patch?: boolean; repoDir?: string }): Promise<void> {
   const w = await writeRunOutputs(report, o);
   console.log(formatTerminal(report));
   log(`wrote ${[w.json, w.html, w.sarif, w.patch].filter(Boolean).join(', ')}`);

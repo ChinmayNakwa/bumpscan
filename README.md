@@ -112,7 +112,7 @@ bumpscan-out/add_left-pad_1.3.0_2026-12-19_142733.html       add mode
 bumpscan-out/index.html                                      lists every run
 ```
 
-Scoped npm names become `scope__pkg`. `index.html` lists all runs, newest first, with verdicts, and is rebuilt after each run. `--out DIR` uses the same layout in another folder. Report files from older versions in the folder are listed too and never deleted. `bumpscan render <report.json>` rebuilds the HTML from a saved report.
+Scoped npm names become `scope__pkg`. `index.html` lists all runs, newest first, with verdicts, and is rebuilt after each run. `--out DIR` uses the same layout in another folder. Report files from older versions in the folder are listed too and never deleted. `bumpscan render <report.json>` rebuilds the HTML from a saved report. bumpscan adds a `.gitignore` to its output folder and to `.bumpscan/` so reports and recordings are not committed by accident; it never changes an existing `.gitignore`.
 
 Exit codes:
 
