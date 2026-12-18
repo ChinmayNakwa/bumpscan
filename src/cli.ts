@@ -8,7 +8,9 @@ import { parseAddSpec, parseSpec } from './resolve/spec.js';
 import { resolveNpmVersion } from './resolve/npm.js';
 import { resolvePypiVersion } from './resolve/pypi.js';
 import { shortcutFrom } from './resolve/shortcut.js';
-import { installedVersion } from './resolve/installed.js';
+import { installedWithFallback } from './resolve/installed.js';
+import { checkApiKey } from './llm/keycheck.js';
+import { TOOL_VERSION } from './scan.js';
 import { scanAdd } from './add.js';
 import { installCommand, mayInstall } from './install.js';
 import { scan } from './scan.js';
@@ -25,6 +27,7 @@ Usage:
   bumpscan scan <spec> [options]        e.g. express@4.21.2..5.1.0   pypi:requests@2.31.0..2.32.3
                                         or express / express@5.1.0 (from = the version this repo uses now)
   bumpscan render <report.json> [--out DIR]
+  bumpscan --version                    print the version (also: -v, version)
   bumpscan eval [cases.json] [--cases id,id] [--baselines b1,b2] [--out DIR] [--resume] [--reverify] [--force] [--dry-run] [--no-expand]
 
 add options:
@@ -60,9 +63,10 @@ scan options:
                       (add mode: add_<name>_<version>_<date>_<time>); index.html lists every run
   --fail-on block|review   exit 2 when the verdict is at least this bad
   -h, --help
+  -v, --version
 
 Env: SUBQ_API_KEY (required for live calls), SUBQ_BASE_URL, BUMPSCAN_MODEL, BUMPSCAN_LLM=auto|replay|live,
-     BUMPSCAN_RECORDINGS.
+     BUMPSCAN_RECORDINGS, BUMPSCAN_NO_KEY_CHECK=1 (skip the early API-key check).
 Exit codes: 0 ok, 2 verdict met --fail-on, 1 error.`;
 
 const log = (m: string) => process.stderr.write(`[bumpscan] ${m}\n`);
@@ -112,19 +116,22 @@ async function cmdScan(argv: string[]): Promise<number> {
   if (!['npm', 'pypi', 'local'].includes(values.eco!)) throw new Error(`bad --eco ${values.eco}`);
   if (values.effort && !['low', 'high', 'max'].includes(values.effort)) throw new Error(`bad --effort ${values.effort}`);
   if (values['fail-on'] && !['block', 'review'].includes(values['fail-on'])) throw new Error(`bad --fail-on ${values['fail-on']}`);
+  if (!values['dry-run']) await checkApiKey();
   let spec;
   if (positionals[0].includes('..')) spec = parseSpec(positionals[0], values.eco as Ecosystem);
   else {
     // upgrade shortcut: from = the version this repo uses now
     const a = parseAddSpec(positionals[0], values.eco as Ecosystem);
     if (a.eco === 'local') throw new Error('the upgrade shortcut needs npm or pypi; use --old/--new for local');
-    const from = await installedVersion(a.eco, a.name, values.repo!);
+    const found = await installedWithFallback(a.eco, a.name, values.repo!);
+    if (found?.source) log(`current version from ${found.source}: ${a.name} ${found.version}`);
+    const from = found?.version;
     if (!from) throw new Error(`${a.name} is not a dependency of this repo; use \`bumpscan add ${a.name}\` to review it before installing`);
     spec = { eco: a.eco, name: a.name, from: shortcutFrom(a.eco, a.name, from), to: a.version };
     const resolve = a.eco === 'npm' ? resolveNpmVersion : resolvePypiVersion;
     const [rf, rt] = await Promise.all([resolve(spec.name, spec.from), resolve(spec.name, spec.to)]);
     if (rf === rt) {
-      console.log(`${a.name} is already at ${a.version === 'latest' ? 'the latest version' : 'version'} ${rt}; nothing to review`);
+      console.log(`${a.name} is already at ${a.version === 'latest' ? 'the latest version ' : ''}${rt}; nothing to review`);
       return 0;
     }
   }
@@ -202,6 +209,7 @@ async function cmdAdd(argv: string[]): Promise<number> {
   if (local && values.install) throw new Error('--install is not available for --eco local');
   if (values.effort && !['low', 'high', 'max'].includes(values.effort)) throw new Error(`bad --effort ${values.effort}`);
   if (values['fail-on'] && !['block', 'review'].includes(values['fail-on'])) throw new Error(`bad --fail-on ${values['fail-on']}`);
+  if (!values['dry-run']) await checkApiKey();
   const spec = local ? { eco: 'local' as const, name: '', version: '' } : parseAddSpec(positionals[0], values.eco as Ecosystem);
   const { report } = await scanAdd({
     spec,
@@ -294,6 +302,10 @@ async function main(): Promise<number> {
   const [cmd, ...rest] = process.argv.slice(2);
   if (!cmd || cmd === '--help' || cmd === '-h' || cmd === 'help') {
     console.log(HELP);
+    return 0;
+  }
+  if (cmd === '--version' || cmd === '-v' || cmd === 'version') {
+    console.log(`bumpscan ${TOOL_VERSION}`);
     return 0;
   }
   if (cmd === 'add') return cmdAdd(rest);
