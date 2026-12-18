@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Ecosystem } from '../types.js';
 import { normalizePypiName } from './spec.js';
+import { EXACT } from './shortcut.js';
 import {
   NPM_DEP_KEYS,
   lockVersions,
@@ -62,4 +63,87 @@ async function installedPypi(name: string, dir: string): Promise<string | undefi
   if (pyproject.has(n)) return pyproject.get(n) || 'latest';
   for (const m of reqs) if (m.has(n)) return m.get(n) || 'latest';
   return undefined;
+}
+
+/* ---------- installed-package fallback (reads files only, never runs python/pip/node) ---------- */
+
+export interface InstalledFound {
+  version: string;
+  /** where it was read from, for the log line, e.g. ".venv" or "node_modules" */
+  source: string;
+}
+
+/** The version physically installed in a virtualenv / node_modules near repoDir, or undefined. */
+export async function installedOnDisk(eco: Ecosystem, name: string, repoDir: string): Promise<InstalledFound | undefined> {
+  if (eco === 'npm') return diskNpm(name, repoDir);
+  if (eco === 'pypi') return diskPypi(name, repoDir);
+  return undefined;
+}
+
+async function diskNpm(name: string, dir: string): Promise<InstalledFound | undefined> {
+  const pkg = parseJson(await read(path.join(path.resolve(dir), 'node_modules', ...name.split('/'), 'package.json')));
+  return typeof pkg?.version === 'string' ? { version: pkg.version, source: 'node_modules' } : undefined;
+}
+
+const isDir = (p: string) => fs.stat(p).then((s) => s.isDirectory(), () => false);
+const exists = (p: string) => fs.stat(p).then(() => true, () => false);
+const collapse = (s: string) => s.toLowerCase().replace(/[-_.]+/g, '_');
+
+/** repoDir and its ancestors up to (and including) the first one containing .git. */
+async function dirsUpToGitRoot(start: string): Promise<string[]> {
+  const out: string[] = [];
+  let d = path.resolve(start);
+  for (;;) {
+    out.push(d);
+    if (await exists(path.join(d, '.git'))) break;
+    const up = path.dirname(d);
+    if (up === d) break;
+    d = up;
+  }
+  return out;
+}
+
+async function sitePackagesOf(venv: string): Promise<string[]> {
+  const sp: string[] = [];
+  const win = path.join(venv, 'Lib', 'site-packages');
+  if (await isDir(win)) sp.push(win);
+  const libs = await fs.readdir(path.join(venv, 'lib')).catch(() => [] as string[]);
+  for (const l of libs.sort()) {
+    const p = path.join(venv, 'lib', l, 'site-packages');
+    if (/^python3/.test(l) && (await isDir(p))) sp.push(p);
+  }
+  return sp;
+}
+
+async function diskPypi(name: string, dir: string): Promise<InstalledFound | undefined> {
+  const want = collapse(name);
+  const venvs: { dir: string; label: string }[] = [];
+  for (const d of await dirsUpToGitRoot(dir)) {
+    for (const v of ['.venv', 'venv', 'env']) {
+      const p = path.join(d, v);
+      if (await exists(path.join(p, 'pyvenv.cfg'))) venvs.push({ dir: p, label: v });
+    }
+  }
+  if (process.env.VIRTUAL_ENV) venvs.push({ dir: process.env.VIRTUAL_ENV, label: '$VIRTUAL_ENV' });
+  for (const v of venvs) {
+    for (const sp of await sitePackagesOf(v.dir)) {
+      for (const e of await fs.readdir(sp).catch(() => [] as string[])) {
+        const m = /^(.+)-([^-]+)\.dist-info$/.exec(e);
+        if (!m || collapse(m[1]) !== want) continue;
+        const meta = await read(path.join(sp, e, 'METADATA'));
+        const ver = meta && /^Version:\s*(\S+)/m.exec(meta)?.[1];
+        return { version: ver || m[2], source: v.label };
+      }
+    }
+  }
+  return undefined;
+}
+
+/** Lock/pin first; when that is missing or not a plain version, the version installed on disk. `source` is set only for the disk case. */
+export async function installedWithFallback(eco: Ecosystem, name: string, repoDir: string): Promise<{ version: string; source?: string } | undefined> {
+  const v = await installedVersion(eco, name, repoDir);
+  if (v && EXACT.test(v)) return { version: v };
+  const disk = await installedOnDisk(eco, name, repoDir);
+  if (disk) return disk;
+  return v ? { version: v } : undefined;
 }

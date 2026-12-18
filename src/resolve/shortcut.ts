@@ -1,6 +1,6 @@
 import type { Ecosystem } from '../types.js';
 
-const EXACT = /^\d+(\.\d+)*([.-]?(a|b|rc|alpha|beta|dev|post|pre)\.?\d*)*(\+[\w.]+)?$/i;
+export const EXACT = /^\d+(\.\d+)*([.-]?(a|b|rc|alpha|beta|dev|post|pre)\.?\d*)*(\+[\w.]+)?$/i;
 
 /**
  * `scan <pkg>` shortcut: turn the "installed" value into a usable `from`.
