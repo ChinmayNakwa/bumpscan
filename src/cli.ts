@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { spawn } from 'node:child_process';
+import { shellArg, missingToolError } from './util/run.js';
 import { parseAddSpec, parseSpec } from './resolve/spec.js';
 import { resolveNpmVersion } from './resolve/npm.js';
 import { resolvePypiVersion } from './resolve/pypi.js';
@@ -240,8 +241,11 @@ async function cmdAdd(argv: string[]): Promise<number> {
     }
     console.log(`install: ${ic.display}`);
     const code = await new Promise<number>((resolve, reject) => {
-      const c = spawn(ic.cmd, ic.args, { cwd: path.resolve(values.repo!), stdio: 'inherit' });
-      c.on('error', reject);
+      const cwd = path.resolve(values.repo!);
+      const c = process.platform === 'win32'
+        ? spawn([ic.cmd, ...ic.args].map((a) => shellArg(a)).join(' '), { cwd, stdio: 'inherit', shell: true })
+        : spawn(ic.cmd, ic.args, { cwd, stdio: 'inherit' });
+      c.on('error', (e) => reject((e as NodeJS.ErrnoException).code === 'ENOENT' ? missingToolError(ic.cmd) : e));
       c.on('close', (n) => resolve(n ?? 1));
     });
     if (code !== 0) return 1;

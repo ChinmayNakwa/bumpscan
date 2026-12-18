@@ -9,6 +9,12 @@ import { run } from '../util/run.js';
 
 const exists = (p: string) => fs.stat(p).then(() => true, () => false);
 
+/** Directory symlinks need admin on Windows; junctions do not. Failures are ignored by callers. */
+async function link(target: string, p: string): Promise<void> {
+  if (process.platform !== 'win32') return fs.symlink(target, p);
+  await fs.symlink(target, p, 'junction').catch(() => fs.symlink(target, p));
+}
+
 /** Copies the repo (without .git / node_modules) and wires node_modules with symlinks. Never touches the original. */
 async function makeSandbox(repoDir: string, target: string, newPkgDir: string): Promise<string> {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'bumpscan-patch-'));
@@ -27,7 +33,7 @@ async function makeSandbox(repoDir: string, target: string, newPkgDir: string): 
     const scoped = target.startsWith('@') ? target.split('/') : null;
     for (const e of await fs.readdir(nm)) {
       if (scoped ? e === scoped[0] : e === target) continue;
-      await fs.symlink(path.join(nm, e), path.join(dest, e)).catch(() => {});
+      await link(path.join(nm, e), path.join(dest, e)).catch(() => {});
     }
     if (scoped) {
       const scopeDir = path.join(dest, scoped[0]);
@@ -35,11 +41,11 @@ async function makeSandbox(repoDir: string, target: string, newPkgDir: string): 
       const orig = path.join(nm, scoped[0]);
       if (await exists(orig)) {
         for (const e of await fs.readdir(orig)) {
-          if (e !== scoped[1]) await fs.symlink(path.join(orig, e), path.join(scopeDir, e)).catch(() => {});
+          if (e !== scoped[1]) await link(path.join(orig, e), path.join(scopeDir, e)).catch(() => {});
         }
       }
     }
-    await fs.symlink(path.resolve(newPkgDir), path.join(dest, ...target.split('/'))).catch(() => {});
+    await link(path.resolve(newPkgDir), path.join(dest, ...target.split('/'))).catch(() => {});
   }
   return tmp;
 }
@@ -121,7 +127,7 @@ export async function makePatch(args: {
       }
       applies = true;
       note('git apply ok');
-      const tsc = path.join(tmp, 'node_modules', '.bin', 'tsc');
+      const tsc = path.join(tmp, 'node_modules', '.bin', process.platform === 'win32' ? 'tsc.cmd' : 'tsc');
       if (args.typecheck && (await exists(path.join(tmp, 'tsconfig.json'))) && (await exists(tsc))) {
         const t = await run(tsc, ['--noEmit', '-p', '.'], { cwd: tmp, timeoutMs: 5 * 60_000 });
         if (t.code === 0) {
