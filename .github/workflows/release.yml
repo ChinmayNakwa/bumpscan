@@ -29,7 +29,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
       - run: npm run typecheck
@@ -49,7 +49,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Determine version
@@ -108,7 +108,7 @@ jobs:
           echo "--- release notes ---"
           cat notes.md
           echo "--- would run ---"
-          echo "gh release create v$VERSION bumpscan-$VERSION.tgz --title v$VERSION --notes-file notes.md --verify-tag"
+          echo "gh release create v$VERSION bumpscan-$VERSION.tgz scripts/install.sh scripts/install.ps1 --title v$VERSION --notes-file notes.md --verify-tag"
 
       - name: Upload tarball (dry run)
         if: env.DRY_RUN == 'true'
@@ -117,6 +117,8 @@ jobs:
           name: bumpscan-${{ steps.ver.outputs.version }}
           path: |
             bumpscan-${{ steps.ver.outputs.version }}.tgz
+            scripts/install.sh
+            scripts/install.ps1
             notes.md
 
       - name: Publish GitHub release
@@ -129,4 +131,5 @@ jobs:
             exit 1
           fi
           gh release create "v$VERSION" "bumpscan-$VERSION.tgz" \
+            scripts/install.sh scripts/install.ps1 \
             --title "v$VERSION" --notes-file notes.md --verify-tag

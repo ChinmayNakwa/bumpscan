@@ -4,7 +4,8 @@ All notable changes to bumpscan, newest first. Each release heading is `## <vers
 
 ## Unreleased
 
-Nothing yet.
+- Install scripts for Windows (`install.ps1`) and macOS/Linux (`install.sh`), attached to each release.
+- README: header image, diagrams and a table of contents.
 
 ## 1.0.6 - 2026-12-19
 

@@ -1,10 +1,24 @@
-# bumpscan
+<p align="center"><img src="docs/header.svg" alt="bumpscan: review a dependency upgrade before you merge it" width="100%"></p>
 
-bumpscan reviews a dependency upgrade before you merge it, and a new package before you install it. It sends the old and new package, everything that changed under it, and your repo to the SubQ Savant model in one large-context request, then checks every claim against the files in code. The verdict is GO, REVIEW or BLOCK.
+bumpscan reviews a dependency upgrade before you merge it, and a new package before you install it. The verdict is GO, REVIEW or BLOCK.
 
-One context matters because the evidence is split. The cause of a break is often in a transitive dependency, and a hidden behavior is often spread over two files or two packages. Chunking or retrieval tends to show the model only one half.
+- Sends the old and new package, everything that changed under it, and your repo to the SubQ Savant model in one large-context request.
+- Checks every claim the model makes against the files, in code.
+- One context matters because the evidence is split. The cause of a break is often in a transitive dependency, and a hidden behavior is often spread over two files or two packages. Chunking or retrieval tends to show the model only one half.
 
-A report contains:
+## Contents
+
+- [Install](#install)
+- [Quick start](#quick-start)
+- [Reading the results](#reading-the-results)
+- [Commands and options](#commands-and-options)
+- [How it works](#how-it-works)
+- [Privacy](#privacy)
+- [GitHub Action](#github-action)
+- [Evaluation](#evaluation)
+- [Development](#development) and [Releasing](#releasing)
+
+## What a report contains
 
 - A headline, the verdict and what to do next.
 - Breaks in your code, with your call site beside the cause (`path:line` citations, verified).
@@ -12,7 +26,12 @@ A report contains:
 - Advisories and other deterministic checks.
 - The dependencies that changed.
 
-The HTML report is one self-contained file. It supports light and dark mode and works offline. Real output is in [examples/](examples/): `sample-report.json`, `sample-report-chalk.json`, `sample-report-s6.json`, `sample-add-report-s5.json`. Run `npm run demo:ui` from a source checkout to render the first one to `out/sample/`.
+The HTML report is one self-contained file:
+
+- Light and dark mode.
+- Works offline.
+- Real output is in [examples/](examples/): `sample-report.json`, `sample-report-chalk.json`, `sample-report-s6.json`, `sample-add-report-s5.json`.
+- Run `npm run demo:ui` from a source checkout to render the first one to `out/sample/`.
 
 ## Install
 
@@ -22,14 +41,41 @@ Requirements:
 - [uv](https://docs.astral.sh/uv/) for PyPI scans.
 - git, only for `--patch`.
 
-From a release: download `bumpscan-<version>.tgz` from the Releases page, then install it. The file must be in the current folder, or give its full path.
+### From a release, with the setup script
+
+1. Open the Releases page and download `bumpscan-<version>.tgz` and the script for your system (`install.sh` or `install.ps1`) into the same folder.
+2. Run the script from that folder.
+
+macOS and Linux:
+
+```bash
+bash install.sh
+```
+
+Windows (PowerShell 5.1 or newer):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File install.ps1
+```
+
+What the script does:
+
+- Checks for Node 20 or newer, and tells you where to get it if it is missing.
+- Finds the package: the path you pass (`bash install.sh <path>` or `install.ps1 -Package <path>`), else the newest `bumpscan-*.tgz` in the current folder, else in your Downloads folder, else the latest release through `gh` if it is installed and signed in.
+- Runs `npm install -g` on it and prints `bumpscan --version`.
+- Tells you how to install `uv` if it is missing (it does not install it for you).
+- Prints the next steps.
+
+### From a release, by hand
 
 ```bash
 npm install -g ./bumpscan-<version>.tgz
 bumpscan --version
 ```
 
-From source:
+The file must be in the current folder, or give its full path.
+
+### From source
 
 ```bash
 git clone <repository-url>
@@ -39,7 +85,7 @@ npm run build
 npm link
 ```
 
-bumpscan runs on Windows and macOS. On Windows it starts npm and uv through `cmd.exe`. If a tool is missing, it stops with a message such as "uv not found: install it from ...".
+bumpscan runs on Windows, macOS and Linux. On Windows it starts npm and uv through `cmd.exe`. If a tool is missing, it stops with a message such as "uv not found: install it from ...".
 
 ## Quick start
 
@@ -53,9 +99,12 @@ $env:SUBQ_API_KEY="..."
 export SUBQ_API_KEY=...
 ```
 
-bumpscan checks the key before it packs anything. A missing or rejected key fails within seconds. Set `BUMPSCAN_NO_KEY_CHECK=1` to skip that check.
+bumpscan checks the key before it packs anything:
 
-Start with a dry run. It resolves, downloads and packs the context and prints token counts. It makes no API call.
+- A missing or rejected key fails within seconds.
+- Set `BUMPSCAN_NO_KEY_CHECK=1` to skip that check.
+
+Start with a dry run. It resolves, downloads and packs the context and prints token counts, with no API call.
 
 ```bash
 bumpscan scan express --dry-run
@@ -77,7 +126,11 @@ bumpscan scan express@4.21.2..5.1.0            # explicit range
 bumpscan scan pypi:requests@2.31.0..2.32.3     # PyPI, wheels only
 ```
 
-When you omit the current version, bumpscan reads it from your lockfiles or pins. If none has it, it uses the installed version in `.venv`, `venv`, `env` or `node_modules`. It does not run any code to find it.
+When you omit the current version, bumpscan finds it like this:
+
+- It reads your lockfiles or pins.
+- If none has it, it uses the installed version in `.venv`, `venv`, `env` or `node_modules`.
+- It does not run any code to find it.
 
 Review a package before you install it:
 
@@ -88,9 +141,20 @@ bumpscan add pypi:requests
 bumpscan add some-pkg --install      # install the exact reviewed version if the verdict allows
 ```
 
-`add` compares the target against the release published right before it, and asks one question: what does this code do that you would not expect from its name? There is no "what breaks" question, because your code does not use the package yet. With no earlier release, the baseline is empty and the report carries a `first-release` flag.
+How `add` works:
 
-`--install` runs your package manager (picked from the lockfile: npm, pnpm, yarn, bun, pip, uv, poetry) with the exact reviewed version. It installs on GO. It installs on REVIEW only with `--allow-review`. It never installs on BLOCK or after a dry run. A refused install exits with code 2.
+- It compares the target against the release published right before it.
+- It asks one question: what does this code do that you would not expect from its name?
+- There is no "what breaks" question, because your code does not use the package yet.
+- With no earlier release, the baseline is empty and the report carries a `first-release` flag.
+
+How `--install` works:
+
+- It runs your package manager (picked from the lockfile: npm, pnpm, yarn, bun, pip, uv, poetry) with the exact reviewed version.
+- GO: installs.
+- REVIEW: installs only with `--allow-review`.
+- BLOCK or a dry run: never installs.
+- A refused install exits with code 2.
 
 A large scan takes minutes. The model reasons silently before it writes, and the client reports the phase (waiting, reasoning, writing).
 
@@ -119,7 +183,12 @@ bumpscan-out/add_left-pad_1.3.0_2026-12-19_142733.html       add mode
 bumpscan-out/index.html                                      lists every run
 ```
 
-Scoped npm names become `scope__pkg`. `index.html` lists all runs, newest first, with verdicts, and is rebuilt after each run. `--out DIR` uses the same layout in another folder. Report files from older versions in the folder are listed too and never deleted. `bumpscan render <report.json>` rebuilds the HTML from a saved report. bumpscan adds a `.gitignore` to its output folder and to `.bumpscan/` so reports and recordings are not committed by accident; it never changes an existing `.gitignore`.
+- Scoped npm names become `scope__pkg`.
+- `index.html` lists all runs, newest first, with verdicts, and is rebuilt after each run.
+- `--out DIR` uses the same layout in another folder.
+- Report files from older versions in the folder are listed too and never deleted.
+- `bumpscan render <report.json>` rebuilds the HTML from a saved report.
+- bumpscan adds a `.gitignore` to its output folder and to `.bumpscan/` so reports and recordings are not committed by accident. It never changes an existing `.gitignore`.
 
 Exit codes:
 
@@ -182,26 +251,62 @@ Advanced, rarely needed: `BUMPSCAN_TIMEOUT_MS` (total request time, default 30 m
 
 ## How it works
 
-A scan is one context, two questions and one cache. The prefix has a fixed order:
+### A scan, step by step
 
-```text
-lib-old        old files of the target package (only files that differ from new)
-lib-new        new version of the target package
-dep-changed-old / dep-changed-new   every transitive package whose version changed,
-                                    including companion @types packages
-dep-new        transitive packages that are new in the upgrade
-changelog      release notes
-meta           manifest diff (scripts, deps, engines, install hooks)
-repo           your repo (lockfiles, generated and minified files left out and listed)
-----------------------------------------------------------------------
-task text      A: what breaks   |   B: what new behavior   (only this differs)
+```mermaid
+flowchart LR
+  A["Resolve versions (lockfile, pin, .venv, node_modules)"] --> B["Fetch old and new package + changed dependencies (integrity-checked, never executed)"]
+  B --> C["Pack one context (secrets and .gitignored files left out)"]
+  C --> D["Question A: what breaks"]
+  C --> E["Question B: new behavior"]
+  D --> F["Verifier checks every citation"]
+  E --> F
+  F --> G["Deterministic checks (cooldown, entry points, OSV, supply-chain patterns)"]
+  G --> H{"Verdict: GO, REVIEW or BLOCK"}
+  H --> I["Report files + index.html"]
 ```
 
-Every file is line-numbered so the model can cite `path:line`. Test folders of transitive dependencies (`tests/`, `test/`, `__tests__/`) are left out, unless the package's own code imports from them. The packer always includes files reachable from entry points and install scripts, even inside test folders or dot-directories. It keeps the head and tail of very large files and flags anything it left out as `unreviewed-code`.
+Both questions run on the same cached prefix.
 
-**Why chunking fails here.** Express 5 makes `app.get("*")` throw, inside `path-to-regexp` 8. Retrieval keyed on your call site never fetches that package, so the model sees a plain route with no reason to fail. In the planted scenario s1, `config.js` copies `process.env` into an object and a new dependency posts it. A chunk with only one half looks harmless.
+### The context
 
-**Caching.** Both questions send the same prefix and the same `prompt_cache_key` (`sha256(prefix)`), so the second call reuses the first call's cache. On the 11 large eval cases the second call had on average 82% of its input tokens served from cache. Contexts averaged 1.86M tokens (maximum 3.25M).
+A scan is one context, two questions and one cache. The prefix has a fixed order, and only the task text at the end differs:
+
+```mermaid
+flowchart TB
+  subgraph prefix["Shared prefix (cached)"]
+    direction TB
+    P1["lib-old: old files of the target (only files that differ)"]
+    P2["lib-new: new version of the target"]
+    P3["dep-changed-old / dep-changed-new: every transitive package whose version changed, including @types"]
+    P4["dep-new: transitive packages new in the upgrade"]
+    P5["changelog: release notes"]
+    P6["meta: manifest diff (scripts, deps, engines, install hooks)"]
+    P7["repo: your repo (lockfiles, generated and minified files left out and listed)"]
+    P1 --> P2 --> P3 --> P4 --> P5 --> P6 --> P7
+  end
+  P7 --> QA["Task A: what breaks"]
+  P7 --> QB["Task B: what new behavior"]
+```
+
+Packing rules:
+
+- Every file is line-numbered so the model can cite `path:line`.
+- Test folders of transitive dependencies (`tests/`, `test/`, `__tests__/`) are left out, unless the package's own code imports from them.
+- Files reachable from entry points and install scripts are always included, even inside test folders or dot-directories.
+- Very large files keep their head and tail.
+- Anything the packer left out is flagged as `unreviewed-code`.
+
+**Why chunking fails here.**
+
+- Express 5 makes `app.get("*")` throw, inside `path-to-regexp` 8. Retrieval keyed on your call site never fetches that package, so the model sees a plain route with no reason to fail.
+- In the planted scenario s1, `config.js` copies `process.env` into an object and a new dependency posts it. A chunk with only one half looks harmless.
+
+**Caching.**
+
+- Both questions send the same prefix and the same `prompt_cache_key` (`sha256(prefix)`), so the second call reuses the first call's cache.
+- On the 11 large eval cases the second call had on average 82% of its input tokens served from cache.
+- Contexts averaged 1.86M tokens (maximum 3.25M).
 
 **Verification.** The model proposes. Code decides. A verifier with no model in it checks that:
 
@@ -210,7 +315,10 @@ Every file is line-numbered so the model can cite `path:line`. Test folders of t
 - a behavior has valid evidence and a capability token in the cited lines (for example `http.request` for network);
 - a claimed changelog disclosure counts only if the quoted text appears in the changelog.
 
-After verification, a search pass (`src/verify/expand.ts`) greps your files for more uses of each broken API. Each hit is re-checked and shown as "found by search". Details: [eval/results/recall-expansion.md](eval/results/recall-expansion.md).
+After verification, a search pass (`src/verify/expand.ts`) greps your files for more uses of each broken API:
+
+- Each hit is re-checked and shown as "found by search".
+- Details: [eval/results/recall-expansion.md](eval/results/recall-expansion.md).
 
 **Deterministic checks.** These run in code. The model never sees them, so it cannot argue them away. They appear as "Checks (deterministic)" in the terminal and the PR comment, and under "Advisories and checks" in the HTML report.
 
@@ -221,9 +329,28 @@ After verification, a search pass (`src/verify/expand.ts`) greps your files for 
 | OSV advisories | osv.dev for the target and every changed or added dependency | `MAL-` entry gives BLOCK. A new high, critical or unknown-severity advisory gives REVIEW. Advisories the upgrade fixes are info. |
 | Supply-chain patterns | Code newly introduced by the release | A new install hook plus any match gives BLOCK. |
 
-The patterns cover `.npmrc` reads, CI and registry token reads, npm publish and token API calls, trufflehog and gitleaks, `window.ethereum` or fetch overrides, crypto-address regexes, base64 decoded into exec, writes to `.github/workflows`, and new large minified blobs. A match counts only if it is new compared with the old version. `add` also flags names that imitate a popular package (`typosquat-of:express`). A lookalike is at least REVIEW. A lookalike that is also brand new is BLOCK. If OSV is unreachable, bumpscan prints a note and continues.
+The supply-chain patterns cover:
 
-**Safety.** bumpscan never runs package code. npm resolution uses `--ignore-scripts`. PyPI resolution uses `uv pip compile --only-binary :all:`, so only wheels are used and sdists are never built. Tarballs and wheels are integrity-checked and extracted with path-traversal guards, then only read. Patches are tested in a temp copy of your repo. The fixtures in `fixtures/` are harmless stand-ins and must never be installed.
+- `.npmrc` reads, CI and registry token reads, and npm publish and token API calls.
+- trufflehog and gitleaks.
+- `window.ethereum` or fetch overrides, and crypto-address regexes.
+- base64 decoded into exec.
+- Writes to `.github/workflows`, and new large minified blobs.
+
+Rules around the checks:
+
+- A pattern match counts only if it is new compared with the old version.
+- `add` also flags names that imitate a popular package (`typosquat-of:express`). A lookalike is at least REVIEW. A lookalike that is also brand new is BLOCK.
+- If OSV is unreachable, bumpscan prints a note and continues.
+
+**Safety.**
+
+- bumpscan never runs package code.
+- npm resolution uses `--ignore-scripts`.
+- PyPI resolution uses `uv pip compile --only-binary :all:`, so only wheels are used and sdists are never built.
+- Tarballs and wheels are integrity-checked and extracted with path-traversal guards, then only read.
+- Patches are tested in a temp copy of your repo.
+- The fixtures in `fixtures/` are harmless stand-ins and must never be installed.
 
 ## Privacy
 
@@ -239,11 +366,17 @@ Never read or sent from your repo:
 - Files matched by `.gitignore`. Parent `.gitignore` files up to the git root are honored.
 - Lockfiles, generated and minified files, and binaries.
 
-Model responses are recorded in `.bumpscan/recordings` (see `BUMPSCAN_RECORDINGS`) and replayed on identical requests. Those files hold the model output. Delete the folder if you do not want them kept.
+Recordings:
+
+- Model responses are recorded in `.bumpscan/recordings` (see `BUMPSCAN_RECORDINGS`) and replayed on identical requests.
+- Those files hold the model output. Delete the folder if you do not want them kept.
 
 ## GitHub Action
 
 The action reviews upgrades and newly added dependencies in a pull request, posts a PR comment and can upload SARIF. The workflow below is also in [examples/workflows/bumpscan.yml](examples/workflows/bumpscan.yml). Replace `OWNER/bumpscan@v0` with the repository and ref you use.
+
+<details>
+<summary>Workflow file</summary>
 
 ```yaml
 name: bumpscan
@@ -281,6 +414,8 @@ jobs:
           sarif_file: ${{ steps.bumpscan.outputs.sarif-path }}
 ```
 
+</details>
+
 Inputs:
 
 | Input | Default | Meaning |
@@ -300,7 +435,11 @@ Dependabot PRs cannot read regular repository secrets. Add `SUBQ_API_KEY` as a D
 
 ## Evaluation
 
-`bumpscan eval` replays real merged migration PRs. It checks out the repo at the PR's base commit, scans, and compares the cited files and lines with what the PR changed. Cases are in `eval/cases.json`. Two baselines run on the same cases: b1 (the same model, file by file with a small context) and b2 (changelog identifiers plus grep). Full tables are in [eval/results/results.md](eval/results/results.md).
+`bumpscan eval` replays real merged migration PRs: it checks out the repo at the PR's base commit, scans, and compares the cited files and lines with what the PR changed.
+
+- Cases are in `eval/cases.json`.
+- Two baselines run on the same cases: b1 (the same model, file by file with a small context) and b2 (changelog identifiers plus grep).
+- Full tables are in [eval/results/results.md](eval/results/results.md).
 
 Over 11 cases (19.98M tokens), file-level precision, recall and F1 were:
 
@@ -319,7 +458,13 @@ The numbers show a pattern:
 - Some real PRs mix in unrelated refactors, so gold sets are noisy.
 - The search pass raised micro file recall from 0.32 to 0.36 on 10 recorded cases, with no new model calls.
 
-Planted scenarios in `fixtures/scenarios` cover a clean package, a split exfiltration, an install hook, an environment-gated behavior, a native build action, a payload hidden in a test helper (add mode) and a worm in a patch release. The model detected all planted behaviors. The clean case got REVIEW instead of GO, and two scenarios raised one extra high-severity alarm each.
+Planted scenarios in `fixtures/scenarios` cover:
+
+- A clean package, a split exfiltration and an install hook.
+- An environment-gated behavior and a native build action.
+- A payload hidden in a test helper (add mode) and a worm in a patch release.
+
+Results: the model detected all planted behaviors. The clean case got REVIEW instead of GO, and two scenarios raised one extra high-severity alarm each.
 
 ## Development
 
@@ -349,7 +494,19 @@ git commit -am "Release vX.Y.Z."
 git tag vX.Y.Z && git push origin main vX.Y.Z
 ```
 
-Pushing the tag runs the Release workflow: it tests on Linux, Windows and macOS, packs the tarball, smoke-tests the packed CLI, and publishes the GitHub release with the matching CHANGELOG section as notes. To rehearse without publishing, use Actions, Release, Run workflow (dry run is on by default); the tarball is attached to the run as an artifact.
+Pushing the tag runs the Release workflow:
+
+```mermaid
+flowchart LR
+  T["Push tag vX.Y.Z"] --> V["Verify on Linux, Windows, macOS (typecheck, tests, build)"]
+  V --> P["Pack tarball"]
+  P --> S["Smoke test the packed CLI"]
+  S --> R["GitHub release: .tgz + install scripts + CHANGELOG notes"]
+```
+
+- The release carries `bumpscan-<version>.tgz`, `scripts/install.sh` and `scripts/install.ps1`.
+- The notes are the matching CHANGELOG section.
+- To rehearse without publishing, use Actions, Release, Run workflow (dry run is on by default). The tarball and scripts are attached to the run as an artifact.
 
 ## License
 
