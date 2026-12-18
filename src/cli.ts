@@ -14,8 +14,7 @@ import { installCommand, mayInstall } from './install.js';
 import { scan } from './scan.js';
 import { effectiveLevel } from './report/verdict.js';
 import { formatTerminal } from './report/terminal.js';
-import { toSarif } from './report/sarif.js';
-import { renderHtml } from './report/html.js';
+import { writeRunOutputs } from './report/outputs.js';
 import { runEval } from './eval/runner.js';
 import type { Ecosystem, Report } from './types.js';
 
@@ -54,9 +53,11 @@ scan options:
   --no-expand         skip the deterministic search for more sites of each broken API (or BUMPSCAN_NO_EXPAND=1)
   --patch             also ask for a patch (checked with git apply in a temp copy)
   --typecheck         run tsc --noEmit on the patched temp copy
-  --json              (report.json is always written)
-  --html / --no-html  write report.html (default on)
-  --sarif             write report.sarif
+  --json              (the .json report is always written)
+  --html / --no-html  write the .html report (default on)
+  --sarif             write a .sarif file too
+                      files go in --out as <name>_<from>-<to>_<date>_<time>.{json,html,sarif,patch}
+                      (add mode: add_<name>_<version>_<date>_<time>); index.html lists every run
   --fail-on block|review   exit 2 when the verdict is at least this bad
   -h, --help
 
@@ -152,26 +153,11 @@ async function cmdScan(argv: string[]): Promise<number> {
 }
 
 async function writeOutputs(report: Report, o: { out: string; html: boolean; sarif: boolean; patch?: boolean }): Promise<void> {
-  const out = path.resolve(o.out);
-  await fs.mkdir(out, { recursive: true });
-  const written = [path.join(out, 'report.json')];
-  await fs.writeFile(written[0], JSON.stringify(report, null, 2));
-  if (o.html) {
-    written.push(path.join(out, 'report.html'));
-    await fs.writeFile(written[1], await renderHtml(report));
-  }
-  if (o.sarif) {
-    const p = path.join(out, 'report.sarif');
-    await fs.writeFile(p, JSON.stringify(toSarif(report), null, 2));
-    written.push(p);
-  }
-  if (o.patch && report.patch?.diff) {
-    const p = path.join(out, 'fix.patch');
-    await fs.writeFile(p, report.patch.diff);
-    written.push(p);
-  }
+  const w = await writeRunOutputs(report, o);
   console.log(formatTerminal(report));
-  log(`wrote ${written.join(', ')}`);
+  log(`wrote ${[w.json, w.html, w.sarif, w.patch].filter(Boolean).join(', ')}`);
+  log(`report: ${w.html ?? w.json}`);
+  log(`index:  ${w.index}`);
 }
 
 function exitFor(report: Report, failOn?: string): number {
@@ -263,11 +249,10 @@ async function cmdRender(argv: string[]): Promise<number> {
   });
   if (!positionals[0]) throw new Error('usage: bumpscan render <report.json> [--out DIR]');
   const report = JSON.parse(await fs.readFile(positionals[0], 'utf8')) as Report;
-  const out = path.resolve(values.out!);
-  await fs.mkdir(out, { recursive: true });
-  const file = path.join(out, 'report.html');
-  await fs.writeFile(file, await renderHtml(report));
-  log(`wrote ${file}`);
+  // same per-run layout as scan/add: unique stem from the report, plus a json copy so the index can list it
+  const w = await writeRunOutputs(report, { out: values.out!, html: true });
+  log(`wrote ${w.html} (and ${w.json})`);
+  log(`index:  ${w.index}`);
   return 0;
 }
 

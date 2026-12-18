@@ -9,7 +9,7 @@ What it does:
 - Every citation is checked deterministically against the files. The verdict is GO / REVIEW / BLOCK.
 - Two uses: `bumpscan add <pkg>` reviews a package you do not use yet, before you install it; `bumpscan scan` reviews an upgrade of one you do (see [Before you install](#before-you-install-bumpscan-add)).
 
-`examples/sample-report.json` (planted scenario s1, 8 of 8 breaks and both hidden behaviors verified, BLOCK) and `examples/sample-report-chalk.json` (chalk 4 to 6 on a real repo, replayed from a recording) are real Savant output, not mocks. `npm run demo:ui` renders the first to `out/sample/report.html`.
+`examples/sample-report.json` (planted scenario s1, 8 of 8 breaks and both hidden behaviors verified, BLOCK) and `examples/sample-report-chalk.json` (chalk 4 to 6 on a real repo, replayed from a recording) are real Savant output, not mocks. `npm run demo:ui` renders the first to `out/sample/` (a per-run `.html` plus `index.html`).
 
 ## Quickstart
 
@@ -38,7 +38,7 @@ npm run build && node dist/cli.js --help
 
 Useful flags: `--out DIR` (default `./bumpscan-out`), `--sarif`, `--patch` (ask for a diff, checked with `git apply --check` in a temp copy), `--typecheck`, `--effort low|high|max`, `--max-tokens N`, `--fail-on block|review` (exit code 2 when the verdict is at least that bad; 1 on errors), `--min-age DAYS` (cooldown, default 7, 0 disables; see [Deterministic checks](#deterministic-checks-outside-the-model)). `bumpscan render report.json` rebuilds the HTML from a saved report. Responses are recorded under `.bumpscan/recordings` (override with `BUMPSCAN_RECORDINGS`) and replayed on identical requests.
 
-Outputs: terminal summary, `report.html` (self-contained, with code snippets per citation), `report.sarif` (with `--sarif`), and `report.json` (always; includes dropped findings). See `examples/sample-report.json` (real Savant output).
+Outputs: terminal summary, plus files in `--out`. Every run gets its own name, so nothing is overwritten: `<name>_<from>-<to>_<YYYY-MM-DD_HHMMSS>.html` (self-contained, with code snippets per citation), `.json` (always; includes dropped findings), `.sarif` (with `--sarif`) and `.patch` (with `--patch`); `add` runs are named `add_<name>_<version>_<time>`. Scoped npm names become `scope__pkg`. `index.html` in the same folder lists every run (newest first, with verdicts) and is rebuilt after each run. Old `report.json`/`report.html` files in the folder are listed too and never deleted. See `examples/sample-report.json` (real Savant output).
 
 GitHub Action: see [GitHub Action](#github-action) below.
 
@@ -268,7 +268,7 @@ flags (registry signals, install scripts, gyp)             fetchPkg (integrity-c
                                    |
                       verifier (citations + import graph checked by code) --> snippets --> verdict
                                    |
-                  terminal | report.html | report.sarif | report.json
+                  terminal | <run>.html | <run>.sarif | <run>.json + index.html
 ```
 
 Source map:
