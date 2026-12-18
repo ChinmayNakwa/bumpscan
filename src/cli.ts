@@ -17,6 +17,8 @@ import { scan } from './scan.js';
 import { effectiveLevel } from './report/verdict.js';
 import { formatTerminal } from './report/terminal.js';
 import { writeRunOutputs } from './report/outputs.js';
+import { openReport } from './util/open.js';
+import { cmdOutdated } from './outdated.js';
 import { runEval } from './eval/runner.js';
 import type { Ecosystem, Report } from './types.js';
 
@@ -26,7 +28,8 @@ Usage:
   bumpscan add <pkg>[@version] [options]   review a new package before installing (npm; pypi: prefix for PyPI)
   bumpscan scan <spec> [options]        e.g. express@4.21.2..5.1.0   pypi:requests@2.31.0..2.32.3
                                         or express / express@5.1.0 (from = the version this repo uses now)
-  bumpscan render <report.json> [--out DIR]
+  bumpscan outdated [--repo DIR] [--eco npm|pypi] [--json]   list direct dependencies with newer releases + scan commands
+  bumpscan render <report.json> [--out DIR] [--open]
   bumpscan --version                    print the version (also: -v, version)
   bumpscan eval [cases.json] [--cases id,id] [--baselines b1,b2] [--out DIR] [--resume] [--reverify] [--force] [--dry-run] [--no-expand]
 
@@ -62,6 +65,7 @@ scan options:
                       files go in --out as <name>_<from>-<to>_<date>_<time>.{json,html,sarif,patch}
                       (add mode: add_<name>_<version>_<date>_<time>); index.html lists every run
   --fail-on block|review   exit 2 when the verdict is at least this bad
+  --open              open the HTML report in your default browser when done (also for add and render)
   -h, --help
   -v, --version
 
@@ -105,6 +109,7 @@ async function cmdScan(argv: string[]): Promise<number> {
       'no-html': { type: 'boolean', default: false },
       sarif: { type: 'boolean', default: false },
       'fail-on': { type: 'string' },
+      open: { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
     },
   });
@@ -155,16 +160,17 @@ async function cmdScan(argv: string[]): Promise<number> {
     log,
   });
 
-  await writeOutputs(report, { out: values.out!, html: values.html && !values['no-html'], sarif: values.sarif, patch: values.patch, repoDir: values.repo });
+  await writeOutputs(report, { out: values.out!, html: values.html && !values['no-html'], sarif: values.sarif, patch: values.patch, repoDir: values.repo, open: values.open });
   return exitFor(report, values['fail-on']);
 }
 
-async function writeOutputs(report: Report, o: { out: string; html: boolean; sarif: boolean; patch?: boolean; repoDir?: string }): Promise<void> {
+async function writeOutputs(report: Report, o: { out: string; html: boolean; sarif: boolean; patch?: boolean; repoDir?: string; open?: boolean }): Promise<void> {
   const w = await writeRunOutputs(report, o);
   console.log(formatTerminal(report));
   log(`wrote ${[w.json, w.html, w.sarif, w.patch].filter(Boolean).join(', ')}`);
   log(`report: ${w.html ?? w.json}`);
   log(`index:  ${w.index}`);
+  if (o.open) openReport(w.html, log);
 }
 
 function exitFor(report: Report, failOn?: string): number {
@@ -195,6 +201,7 @@ async function cmdAdd(argv: string[]): Promise<number> {
       'no-html': { type: 'boolean', default: false },
       sarif: { type: 'boolean', default: false },
       'fail-on': { type: 'string' },
+      open: { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
     },
   });
@@ -222,7 +229,7 @@ async function cmdAdd(argv: string[]): Promise<number> {
     dryRun: values['dry-run'],
     log,
   });
-  await writeOutputs(report, { out: values.out!, html: values.html && !values['no-html'], sarif: values.sarif });
+  await writeOutputs(report, { out: values.out!, html: values.html && !values['no-html'], sarif: values.sarif, open: values.open });
 
   if (local) return exitFor(report, values['fail-on']);
   const { eco, name, to } = report.target;
@@ -253,14 +260,15 @@ async function cmdRender(argv: string[]): Promise<number> {
   const { values, positionals } = parseArgs({
     args: argv,
     allowPositionals: true,
-    options: { out: { type: 'string', default: './bumpscan-out' } },
+    options: { out: { type: 'string', default: './bumpscan-out' }, open: { type: 'boolean', default: false } },
   });
-  if (!positionals[0]) throw new Error('usage: bumpscan render <report.json> [--out DIR]');
+  if (!positionals[0]) throw new Error('usage: bumpscan render <report.json> [--out DIR] [--open]');
   const report = JSON.parse(await fs.readFile(positionals[0], 'utf8')) as Report;
   // same per-run layout as scan/add: unique stem from the report, plus a json copy so the index can list it
   const w = await writeRunOutputs(report, { out: values.out!, html: true });
   log(`wrote ${w.html} (and ${w.json})`);
   log(`index:  ${w.index}`);
+  if (values.open) openReport(w.html, log);
   return 0;
 }
 
@@ -311,6 +319,7 @@ async function main(): Promise<number> {
   if (cmd === 'add') return cmdAdd(rest);
   if (cmd === 'scan') return cmdScan(rest);
   if (cmd === 'render') return cmdRender(rest);
+  if (cmd === 'outdated') return cmdOutdated(rest);
   if (cmd === 'eval') return cmdEval(rest);
   throw new Error(`unknown command "${cmd}". Try --help`);
 }
