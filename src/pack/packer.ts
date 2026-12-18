@@ -616,6 +616,18 @@ function isManifest(rel: string): boolean {
   return MANIFEST_RE.some((r) => r.test(base));
 }
 
+const SECRET_RES = [
+  /^\.env$/, /^\.env\.(?!(example|sample|template)$).+/, /\.(pem|key|p12|pfx|jks|keystore|tfvars|secret)$/,
+  /^id_(rsa|ed25519|ecdsa|dsa)(?!.*\.pub$)/, /^\.(npmrc|pypirc|netrc|git-credentials|htpasswd)$/,
+  /^credentials\.json$/, /^service-account.*\.json$/, /^secrets\.(json|ya?ml|toml|ini|env|txt|cfg|conf)$/,
+];
+
+/** hard, always-on: files that likely hold credentials are never read or sent (user repo only) */
+export function isSecretFile(name: string): boolean {
+  const b = name.toLowerCase();
+  return SECRET_RES.some((r) => r.test(b));
+}
+
 function isTestOrDoc(rel: string): boolean {
   const segs = rel.split('/');
   if (segs.slice(0, -1).some((s) => /^(tests?|__tests__|spec|specs|e2e|docs?|examples?|fixtures?)$/i.test(s))) return true;
@@ -632,16 +644,49 @@ async function scanRepo(repoDir: string, names: string[]): Promise<RepoScan> {
   const files: PackedFile[] = [];
   const excluded: ExcludedFile[] = [];
   let binaryRecorded = 0;
-  type Ig = { base: string; ig: Ignore };
+  /** `up`: for ancestor .gitignore files, posix path from that ancestor down to repoDir */
+  type Ig = { base: string; ig: Ignore; up?: string };
 
   const ignored = (stack: Ig[], rel: string, isDir: boolean): boolean => {
-    for (const { base, ig } of stack) {
-      const sub = base ? rel.slice(base.length + 1) : rel;
+    for (const { base, ig, up } of stack) {
+      const sub = up !== undefined ? `${up}/${rel}` : base ? rel.slice(base.length + 1) : rel;
       if (!sub || sub.startsWith('..')) continue;
       if (ig.ignores(isDir ? `${sub}/` : sub)) return true;
     }
     return false;
   };
+
+  /** .gitignore files above repoDir, from the git root down (empty when not inside a git repo) */
+  async function ancestorIgnores(start: string): Promise<Ig[]> {
+    const root = path.resolve(start);
+    const chain: string[] = [];
+    let gitRoot: string | null = null;
+    let probe = root;
+    for (;;) {
+      if (probe !== root) chain.push(probe);
+      try {
+        await fs.stat(path.join(probe, '.git'));
+        gitRoot = probe;
+        break;
+      } catch {
+        /* keep climbing */
+      }
+      const parent = path.dirname(probe);
+      if (parent === probe) break;
+      probe = parent;
+    }
+    if (!gitRoot || gitRoot === root) return [];
+    const out: Ig[] = [];
+    for (const anc of chain.reverse()) {
+      try {
+        const ig = ignore().add(await fs.readFile(path.join(anc, '.gitignore'), 'utf8'));
+        out.push({ base: '', ig, up: path.relative(anc, root).replace(/\\/g, '/') });
+      } catch {
+        /* no or unreadable .gitignore */
+      }
+    }
+    return out;
+  }
 
   async function rec(dir: string, rel: string, stack: Ig[]) {
     let ents;
@@ -674,6 +719,10 @@ async function scanRepo(repoDir: string, names: string[]): Promise<RepoScan> {
       if (ignored(here, r, false)) continue;
       const abs = path.join(dir, e.name);
       const ctxPath = `repo/${r}`;
+      if (isSecretFile(e.name)) {
+        excluded.push({ path: ctxPath, reason: 'secret', tokens: 0 });
+        continue;
+      }
       if (isBinaryExt(r)) {
         if (binaryRecorded++ < MAX_BINARY_RECORDS) excluded.push({ path: ctxPath, reason: 'binary', tokens: 0 });
         continue;
@@ -699,14 +748,15 @@ async function scanRepo(repoDir: string, names: string[]): Promise<RepoScan> {
       }
       const ext = path.posix.extname(r).toLowerCase();
       const imports = SOURCE_EXT.has(ext) && importsAny(res.text, names);
-      let priority = 50;
+      // the user's own code outranks changed-dep files (60/70): trim deps before the user's repo
+      let priority = 75;
       if (imports) priority = 95;
       else if (isManifest(r)) priority = 92;
-      else if (isTestOrDoc(r)) priority = 40;
+      else if (isTestOrDoc(r)) priority = 65;
       files.push(makeFile('repo', ctxPath, res.text, priority, { lib: false, importsTarget: imports }));
     }
   }
-  await rec(repoDir, '', []);
+  await rec(repoDir, '', await ancestorIgnores(repoDir));
   return { files, excluded };
 }
 

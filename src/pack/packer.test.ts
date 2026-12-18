@@ -184,8 +184,8 @@ describe('pack', () => {
       expect(paths).not.toContain(bad);
     }
     expect(ctx.files.find((f) => f.path === 'repo/src/app.js')).toMatchObject({ importsTarget: true, priority: 95 });
-    expect(ctx.files.find((f) => f.path === 'repo/src/other.js')).toMatchObject({ importsTarget: false, priority: 50 });
-    expect(ctx.files.find((f) => f.path === 'repo/test/a.test.js')!.priority).toBe(40);
+    expect(ctx.files.find((f) => f.path === 'repo/src/other.js')).toMatchObject({ importsTarget: false, priority: 75 });
+    expect(ctx.files.find((f) => f.path === 'repo/test/a.test.js')!.priority).toBe(65);
     expect(ctx.files.find((f) => f.path === 'repo/package.json')!.priority).toBe(92);
     expect(ctx.excluded.map((e) => [e.path, e.reason])).toEqual(
       expect.arrayContaining([['repo/logo.png', 'binary'], ['repo/x.min.js', 'minified']]),
@@ -258,5 +258,55 @@ describe('pack companion types', () => {
       oldDir: mk('1.0.0'), newDir: mk('2.0.0'), changed: [], added: [], repoDir: repo, maxTokens: 1_000_000, flags: [],
     });
     expect(plain.prefix).not.toContain('companion');
+  });
+});
+
+describe('repo walk: secrets, ancestor .gitignore, priority', () => {
+  const base = (repoDir: string, extra: Record<string, unknown> = {}) => ({
+    target: { eco: 'npm' as const, name: 'lib', from: '1.0.0', to: '2.0.0' },
+    oldDir: put(tmp(), { 'package.json': '{"name":"lib","version":"1.0.0"}', 'index.js': 'old' }),
+    newDir: put(tmp(), { 'package.json': '{"name":"lib","version":"2.0.0"}', 'index.js': 'new' }),
+    changed: [], added: [], repoDir, maxTokens: 3_400_000, flags: [], ...extra,
+  });
+
+  it('never packs secret files but packs templates', async () => {
+    const repo = put(tmp(), {
+      '.env': 'KEY=supersecret', '.env.local': 'K=1', '.env.example': 'KEY=', 'a.pem': 'x', 'SERVER.PEM': 'x',
+      'id_rsa': 'x', 'id_rsa.pub': 'ssh-rsa AAA', '.npmrc': '//t', 'src/credentials.json': '{}', 'src/ok.js': 'x',
+    });
+    const ctx = await pack(base(repo) as any);
+    const paths = ctx.files.map((f) => f.path);
+    expect(paths).toContain('repo/.env.example');
+    expect(paths).toContain('repo/id_rsa.pub');
+    expect(paths).toContain('repo/src/ok.js');
+    for (const p of ['.env', '.env.local', 'a.pem', 'SERVER.PEM', 'id_rsa', '.npmrc', 'src/credentials.json']) {
+      expect(paths).not.toContain(`repo/${p}`);
+      expect(ctx.excluded).toContainEqual({ path: `repo/${p}`, reason: 'secret', tokens: 0 });
+    }
+    expect(ctx.prefix).not.toContain('supersecret');
+  });
+
+  it('honors .gitignore files above the scanned dir up to the git root', async () => {
+    const root = put(tmp(), {
+      '.gitignore': 'secret.txt\nbackend/ignored/\n', '.git/HEAD': 'ref',
+      'backend/secret.txt': 'x', 'backend/ignored/a.py': 'x', 'backend/keep.py': 'x', 'backend/sub/secret.txt': 'x',
+    });
+    const ctx = await pack(base(path.join(root, 'backend')) as any);
+    const paths = ctx.files.map((f) => f.path);
+    expect(paths).toContain('repo/keep.py');
+    expect(paths).not.toContain('repo/secret.txt');
+    expect(paths).not.toContain('repo/ignored/a.py');
+    expect(paths).not.toContain('repo/sub/secret.txt');
+  });
+
+  it('trims dependency files before non-importing repo files', async () => {
+    const repo = put(tmp(), { 'src/mine.js': 'x'.repeat(300) });
+    const dOld = put(tmp(), { 'package.json': '{"name":"d"}', 'a.js': 'a'.repeat(30000) });
+    const dNew = put(tmp(), { 'package.json': '{"name":"d"}', 'a.js': 'b'.repeat(30000) });
+    const s = base(repo, { changed: [{ name: 'd', oldVersion: '1.0.0', newVersion: '2.0.0', oldDir: dOld, newDir: dNew }] });
+    const full = await pack(s as any);
+    const ctx = await pack({ ...s, maxTokens: full.totalTokens - 2000 } as any);
+    expect(ctx.files.map((f) => f.path)).toContain('repo/src/mine.js');
+    expect(ctx.excluded.some((e) => e.reason === 'budget' && e.path.startsWith('dep'))).toBe(true);
   });
 });
