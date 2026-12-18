@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import OpenAI from 'openai';
+import { ensureGitignore } from '../util/gitignore.js';
 import { sha256, sleep } from '../util/run.js';
 
 export interface LlmCall {
@@ -166,6 +167,28 @@ interface Req {
   strict?: { name: string; schema: Record<string, unknown> };
 }
 
+/** `45s`, `2m 14s`, `1h 02m`. */
+export function fmtElapsed(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`;
+  return `${Math.floor(s / 3600)}h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}m`;
+}
+
+/** Called about once a second: TTY rewrites one status line; otherwise one plain line every 60 s. */
+export function makeProgress(o: { tty: boolean; label: string; write: (m: string) => void; t0: number }) {
+  let lastPlain = o.t0;
+  return (now: number, phase: string) => {
+    if (o.tty) {
+      o.write(`\r\x1b[2K[bumpscan]   ${o.label} · ${phase} · ${fmtElapsed(now - o.t0)}`);
+    } else if (now - lastPlain >= 60_000) {
+      lastPlain = now;
+      const m = Math.floor((now - o.t0) / 60_000);
+      o.write(`[bumpscan]   still ${phase} (${m < 60 ? `${m}m` : fmtElapsed(now - o.t0)})\n`);
+    }
+  };
+}
+
 const num = (v: string | undefined, d: number) => (Number(v) > 0 ? Number(v) : d);
 
 /**
@@ -198,24 +221,20 @@ async function guarded<R>(
     Math.max(5, Math.min(1000, Math.floor(headersMs / 4))),
   );
   const tty = process.stderr.isTTY && !process.env.BUMPSCAN_DEBUG;
-  let lastPlain = t0;
   let lastDbg = t0;
+  const shown = ({ breakage: 'what breaks', behavior: 'new behavior', patch: 'patch' } as Record<string, string>)[label.replace(/-retry\d+$/, '')] ?? label;
+  const progress = makeProgress({ tty: !!tty, label: shown, write: (m) => process.stderr.write(m), t0 });
   const prog = setInterval(() => {
     const now = Date.now();
-    const sec = Math.round((now - t0) / 1000);
     const phase = firstTokenAt ? 'writing' : eventsSeen ? 'reasoning' : 'waiting';
     if (process.env.BUMPSCAN_DEBUG) {
       if (now - lastDbg >= 30_000) {
         lastDbg = now;
-        debug(`${label}: ${phase}… ${sec}s`);
+        debug(`${label}: ${phase}… ${Math.round((now - t0) / 1000)}s`);
       }
-    } else if (tty) {
-      process.stderr.write(`\r\x1b[2K[bumpscan] ${label}: ${phase}… ${sec}s`);
-    } else if (now - lastPlain >= 60_000) {
-      lastPlain = now;
-      process.stderr.write(`[bumpscan] ${label}: ${phase}… ${sec}s\n`);
-    }
+    } else progress(now, phase);
   }, 1000);
+  prog.unref?.();
   for (const t of [total, watch, prog]) t.unref?.();
   const tick = (first?: boolean) => {
     lastEvent = Date.now();
@@ -510,6 +529,9 @@ export async function callSavant<T>(call: LlmCall): Promise<LlmResult<T>> {
 
   try {
     await mkdir(dir, { recursive: true });
+    const note = 'keeps recorded model responses out of git';
+    if (!process.env.BUMPSCAN_RECORDINGS) await ensureGitignore(path.dirname(dir), note);
+    await ensureGitignore(dir, note);
     const rec: Recording = { raw: out.raw, usage: out.usage, model, label: call.label, recordedAt: new Date().toISOString() };
     await writeFile(file, JSON.stringify(rec, null, 2));
   } catch (e) {

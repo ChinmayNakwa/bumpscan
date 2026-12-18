@@ -31,7 +31,7 @@ import { computeVerdict } from './report/verdict.js';
 import { collectSignals } from './signals/index.js';
 import type { Signal } from './signals/types.js';
 import { makePatch } from './patch/patcher.js';
-import { mapLimit } from './util/run.js';
+import { fmtTokens, mapLimit } from './util/run.js';
 
 export interface ScanOptions {
   spec: UpgradeSpec;
@@ -317,6 +317,8 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
   });
   const base = { system: SYSTEM_PROMPT, prefix: ctx.prefix, cacheKey: ctx.prefixHash, effort: opts.effort ?? ('high' as const) };
 
+  const nReq = (want.breakage ? 1 : 0) + (want.behavior ? 1 : 0);
+  if (nReq) log(`sending ~${fmtTokens(ctx.totalTokens)} tokens in ${nReq} request${nReq > 1 ? 's' : ''}${nReq > 1 ? ' (second mostly from cache)' : ''}`);
   let rawBreaks: RawBreakFinding[] = [];
   let rawBehaviors: BehaviorFinding[] = [];
   if (want.breakage) {
